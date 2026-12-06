@@ -80,6 +80,49 @@ final class MailStore {
         return nil
     }
 
+    /// 加 Outlook 账号：先走 Microsoft OAuth2 登录拿 token，再连 IMAP 验证，
+    /// 通过才存账号元数据 + Keychain 里的 token。返回 nil 表示成功，否则是中文错误。
+    /// 未配置 Client ID 时 authorize 直接报 notConfigured，不会打开登录页。
+    func addOutlookAccount(emailAddress: String) async -> String? {
+        let tokens: OutlookTokens
+        do {
+            tokens = try await OutlookOAuth.authorize()
+        } catch {
+            return Self.chineseError(error)
+        }
+        do {
+            try await SwiftMailProvider.verifyOutlook(emailAddress: emailAddress, accessToken: tokens.accessToken)
+        } catch {
+            return Self.chineseError(error)
+        }
+        let account = Account(
+            id: UUID(),
+            displayName: Account.AccountType.outlook.displayName,
+            emailAddress: emailAddress,
+            type: .outlook,
+            color: Account.AccountType.outlook.color
+        )
+        context.insert(StoredAccount(account: account))
+        do {
+            try context.save()
+        } catch {
+            return "保存账号失败，请重试"
+        }
+        do {
+            try await OutlookTokenStore.shared.save(tokens: tokens, accountId: account.id)
+        } catch {
+            // token 没存上：账号不能留，整个回滚。
+            if let stored = fetchStoredAccount(id: account.id) {
+                context.delete(stored)
+                try? context.save()
+            }
+            return "凭据保存失败，请重试"
+        }
+        loadAccounts()
+        await fetchInbox()
+        return nil
+    }
+
     func deleteAccount(_ account: Account) {
         if let stored = fetchStoredAccount(id: account.id) {
             context.delete(stored)
@@ -265,10 +308,13 @@ final class MailStore {
         if error is SwiftMailSender.SendError {
             return error.localizedDescription
         }
+        if error is OutlookOAuthError {
+            return error.localizedDescription
+        }
         let text = error.localizedDescription.lowercased()
         if text.contains("auth") || text.contains("login") || text.contains("credential")
             || text.contains("password") || text.contains("invalid") {
-            return "登录失败：授权码/应用专用密码不正确，或未开启 IMAP"
+            return "登录失败：凭据不正确、已过期，或未开启 IMAP"
         }
         if text.contains("network") || text.contains("connection") || text.contains("timeout")
             || text.contains("timed out") || text.contains("offline") {

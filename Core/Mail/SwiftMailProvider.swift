@@ -3,14 +3,16 @@ import Foundation
 import SwiftMail
 
 /// 真实 IMAP 收信（SwiftMail 1.18.0，Hark 2026-12-06 定）。
-/// QQ / Gmail，走 993 隐式 TLS；Outlook 要 OAuth2，v2 再接。
-/// 凭据每次现取现用，只进 Keychain，不写日志、不进缓存。
+/// QQ / Gmail 走 993 隐式 TLS + 密码登录；Outlook 走 993 + OAuth2 XOAUTH2，
+/// token 过期自动刷新（OutlookTokenStore）。凭据每次现取现用，只进 Keychain，
+/// 不写日志、不进缓存。
 actor SwiftMailProvider: MailProvider {
     enum RealMailError: Error {
         case noCredential
         case unsupportedAccountType
         case messageNotFound
         case loginFailed
+        case tokenExpired
         case networkFailed(String)
     }
 
@@ -24,18 +26,19 @@ actor SwiftMailProvider: MailProvider {
         self.account = account
     }
 
-    /// 各家 IMAP 入口。Outlook 返回 nil：密码登录已被微软关掉，v2 再说。
+    /// 各家 IMAP 入口，都是 993 隐式 TLS。
     static func serverSettings(for type: Account.AccountType) -> (host: String, port: Int)? {
         switch type {
         case .qq: return ("imap.qq.com", 993)
         case .gmail: return ("imap.gmail.com", 993)
-        case .outlook: return nil
+        case .outlook: return ("outlook.office365.com", 993)
         }
     }
 
     /// 保存账号前只验证一次：连通 + 登录 + 能进 INBOX。不保存任何东西。
+    /// 只给密码登录的 QQ / Gmail 用；Outlook 走下面的 verifyOutlook。
     static func verify(emailAddress: String, type: Account.AccountType, password: String) async throws {
-        guard let settings = serverSettings(for: type) else {
+        guard type != .outlook, let settings = serverSettings(for: type) else {
             throw RealMailError.unsupportedAccountType
         }
         let server = IMAPServer(host: settings.host, port: settings.port)
@@ -49,18 +52,50 @@ actor SwiftMailProvider: MailProvider {
         }
     }
 
+    /// Outlook 保存账号前只验证一次：用刚换到的 access token 连通 + 能进 INBOX。
+    /// 不保存任何东西，token 由调用方存 Keychain。
+    static func verifyOutlook(emailAddress: String, accessToken: String) async throws {
+        let server = IMAPServer(host: "outlook.office365.com", port: 993)
+        do {
+            try await server.connect()
+            defer { Task { try? await server.logout() } }
+            try await server.authenticateXOAUTH2(email: emailAddress, accessToken: accessToken)
+            _ = try await server.selectMailbox("INBOX")
+        } catch {
+            throw mapError(error)
+        }
+    }
+
+    /// 按账号类型登录：QQ / Gmail 用密码；Outlook 用 XOAUTH2，
+    /// token 现取现刷，认证成功后换成动态取 token 的提供方，
+    /// 这样 SwiftMail 内部重连时拿到的永远是有效 token。
+    private func login(server: IMAPServer) async throws {
+        switch account.type {
+        case .outlook:
+            let token = try await OutlookTokenStore.shared.validAccessToken(accountId: account.id)
+            try await server.authenticateXOAUTH2(email: account.emailAddress, accessToken: token)
+            let accountId = account.id
+            let email = account.emailAddress
+            await server.setXOAUTH2AccessTokenProvider(email: email) {
+                try await OutlookTokenStore.shared.validAccessToken(accountId: accountId)
+            }
+        case .qq, .gmail:
+            guard let password = try? KeychainStore.fetch(accountId: account.id, kind: .password) else {
+                throw RealMailError.noCredential
+            }
+            try await server.login(username: account.emailAddress, password: password)
+        }
+    }
+
     func fetchInbox() async throws -> [MailMessage] {
         guard let settings = Self.serverSettings(for: account.type) else {
             throw RealMailError.unsupportedAccountType
-        }
-        guard let password = try? KeychainStore.fetch(accountId: account.id, kind: .password) else {
-            throw RealMailError.noCredential
         }
         let server = IMAPServer(host: settings.host, port: settings.port)
         do {
             try await server.connect()
             defer { Task { try? await server.logout() } }
-            try await server.login(username: account.emailAddress, password: password)
+            try await login(server: server)
             let selection = try await server.selectMailbox("INBOX")
             guard selection.messageCount > 0, let set = selection.latest(50) else {
                 return []
@@ -100,14 +135,11 @@ actor SwiftMailProvider: MailProvider {
         guard let settings = Self.serverSettings(for: account.type) else {
             throw RealMailError.unsupportedAccountType
         }
-        guard let password = try? KeychainStore.fetch(accountId: account.id, kind: .password) else {
-            throw RealMailError.noCredential
-        }
         let server = IMAPServer(host: settings.host, port: settings.port)
         do {
             try await server.connect()
             defer { Task { try? await server.logout() } }
-            try await server.login(username: account.emailAddress, password: password)
+            try await login(server: server)
             _ = try await server.selectMailbox("INBOX")
             let message = try await server.fetchMessage(from: info)
             if let text = message.textBody, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -185,8 +217,22 @@ actor SwiftMailProvider: MailProvider {
 
     /// SwiftMail 的错误不分登录失败还是网络失败，按文字启发式区分，
     /// 界面好给中文提示。启发式规则见汇报。
+    /// OAuth 的错先按类型分：tokenExpired / 刷新网络错（-1）单独走，
+    /// 其余授权错（刷新被拒等）都算登录过期。
     private static func mapError(_ error: Error) -> RealMailError {
         if let real = error as? RealMailError { return real }
+        if let oauth = error as? OutlookOAuthError {
+            switch oauth {
+            case .tokenExpired:
+                return .tokenExpired
+            case .tokenRequestFailed(let status) where status == -1:
+                return .networkFailed(error.localizedDescription)
+            case .tokenRequestFailed:
+                return .tokenExpired
+            default:
+                return .loginFailed
+            }
+        }
         let text = error.localizedDescription.lowercased()
         if text.contains("auth") || text.contains("login") || text.contains("credential")
             || text.contains("password") || text.contains("invalid")
@@ -204,11 +250,13 @@ extension SwiftMailProvider.RealMailError: LocalizedError {
         case .noCredential:
             return "账号凭据缺失，请删除后重新添加账号"
         case .unsupportedAccountType:
-            return "该邮箱暂不支持（Outlook 需 OAuth2，后续版本再接）"
+            return "该邮箱暂不支持"
         case .messageNotFound:
             return "找不到这封邮件，请重新同步收件箱"
         case .loginFailed:
-            return "登录失败：授权码/应用专用密码不正确，或未开启 IMAP"
+            return "登录失败：凭据不正确、已过期，或未开启 IMAP"
+        case .tokenExpired:
+            return "Microsoft 登录已过期，请删除账号后重新添加"
         case .networkFailed:
             return "网络连接失败，请检查网络后重试"
         }

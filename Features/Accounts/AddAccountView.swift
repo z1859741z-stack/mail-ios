@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// 添加账号：输邮箱 + 授权码/应用专用密码，保存前先连 IMAP 验证。
-/// 凭据只写 Keychain，界面上不回显、不记日志。
+/// 添加账号：QQ / Gmail 输邮箱 + 授权码/应用专用密码，保存前先连 IMAP 验证；
+/// Outlook 输邮箱后点 Microsoft 登录（OAuth2），token 只写 Keychain。
+/// 界面上不回显凭据、不记日志。
 struct AddAccountView: View {
     let store: MailStore
 
@@ -20,11 +21,17 @@ struct AddAccountView: View {
         if lower.hasSuffix("@gmail.com") || lower.hasSuffix("@googlemail.com") {
             return .gmail
         }
+        if lower.hasSuffix("@outlook.com") || lower.hasSuffix("@hotmail.com")
+            || lower.hasSuffix("@live.com") || lower.hasSuffix("@msn.com") {
+            return .outlook
+        }
         return nil
     }
 
     private var canSave: Bool {
-        detectedType != nil && !password.isEmpty && !isVerifying
+        guard let detectedType, !isVerifying else { return false }
+        // Outlook 不用输密码，走 Microsoft 登录；QQ / Gmail 要授权码/应用专用密码。
+        return detectedType == .outlook || !password.isEmpty
     }
 
     var body: some View {
@@ -35,18 +42,28 @@ struct AddAccountView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.emailAddress)
-                    SecureField("授权码 / 应用专用密码", text: $password)
+                    if detectedType != .outlook {
+                        SecureField("授权码 / 应用专用密码", text: $password)
+                    }
                 } footer: {
-                    Text("QQ 邮箱用授权码（先在 QQ 邮箱设置里开启 IMAP 并生成授权码）；Gmail 用应用专用密码（不是谷歌账号密码）。凭据只保存在本机钥匙串。")
+                    if detectedType == .outlook {
+                        Text("Outlook 用 Microsoft 账号登录（OAuth2）：点下面按钮后在微软登录页授权，不用输密码。token 只保存在本机钥匙串。")
+                    } else {
+                        Text("QQ 邮箱用授权码（先在 QQ 邮箱设置里开启 IMAP 并生成授权码）；Gmail 用应用专用密码（不是谷歌账号密码）。凭据只保存在本机钥匙串。")
+                    }
                 }
 
                 if let detectedType {
                     Section {
-                        Label("识别为\(detectedType.displayName)，将连接 \(imapHost(for: detectedType)) 验证", systemImage: "checkmark.circle")
+                        if detectedType == .outlook {
+                            Label("识别为 Outlook，将打开 Microsoft 登录页验证", systemImage: "checkmark.circle")
+                        } else {
+                            Label("识别为\(detectedType.displayName)，将连接 \(imapHost(for: detectedType)) 验证", systemImage: "checkmark.circle")
+                        }
                     }
                 } else if !emailAddress.isEmpty {
                     Section {
-                        Label("只支持 QQ 邮箱和 Gmail", systemImage: "exclamationmark.circle")
+                        Label("只支持 QQ 邮箱、Gmail 和 Outlook", systemImage: "exclamationmark.circle")
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -64,6 +81,8 @@ struct AddAccountView: View {
                     } label: {
                         if isVerifying {
                             ProgressView()
+                        } else if detectedType == .outlook {
+                            Text("使用 Microsoft 账号登录")
                         } else {
                             Text("保存并验证")
                         }
@@ -94,7 +113,13 @@ struct AddAccountView: View {
         isVerifying = true
         errorMessage = nil
         let email = emailAddress.trimmingCharacters(in: .whitespaces)
-        if let error = await store.addAccount(emailAddress: email, type: type, password: password) {
+        let error: String?
+        if type == .outlook {
+            error = await store.addOutlookAccount(emailAddress: email)
+        } else {
+            error = await store.addAccount(emailAddress: email, type: type, password: password)
+        }
+        if let error {
             errorMessage = error
             isVerifying = false
             return

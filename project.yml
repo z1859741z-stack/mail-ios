@@ -23,13 +23,23 @@ targets:
     dependencies:
       - package: SwiftMail
         product: SwiftMail
+    # OAuth 回调 scheme（msauth.com.z1859741z.mailapp://auth）：
+    # XcodeGen 按这里生成 App/Info.plist 并设 INFOPLIST_FILE。
+    # 注意：有真实 Info.plist 后不能再留 GENERATE_INFOPLIST_FILE: YES，
+    # 否则 Xcode 会忽略这个文件，回调收不到。
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleURLTypes:
+          - CFBundleURLName: com.z1859741z.mailapp
+            CFBundleURLSchemes:
+              - msauth.com.z1859741z.mailapp
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.z1859741z.mailapp
         PRODUCT_NAME: MailApp
         INFOPLIST_KEY_CFBundleDisplayName: 邮箱
         INFOPLIST_KEY_CFBundleName: 邮箱
-        GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: 6.0
         MARKETING_VERSION: 1.0
         CURRENT_PROJECT_VERSION: 2
