@@ -16,7 +16,6 @@ struct InboxView: View {
     /// true；默认 true，不传时保持原来的直接显示。
     var entranceAppeared: Bool = true
 
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("displayName") private var displayName = "伊森"
     /// 演示模式（TASK-017）：开着时问候不用真名，顶栏账号筛显示虚构账号。
@@ -34,7 +33,6 @@ struct InboxView: View {
     @State private var customDeferDate = Date()
     /// 稍后 toast：刚稍后的邮件 + 时间，5 秒内可撤销（TASK-025）。
     @State private var snoozeToast: (message: MailMessage, until: Date)?
-    @State private var doneIds: Set<UUID> = []
     @State private var headerOffset: CGFloat = 0
     @State private var headerBaseline: CGFloat?
     @State private var pullArmed = false
@@ -49,15 +47,15 @@ struct InboxView: View {
             .sorted { $0.date > $1.date }
     }
 
-    /// 来信：真人发的（非订阅）。稍后的邮件不在收件箱里（SPEC：
+    /// 来信：真人发的（非订阅）。稍后和已完成的邮件不在收件箱里（SPEC：
     /// 收件箱是「未完成、未稍后」的邮件），到点后才回来。
     private var personalMessages: [MailMessage] {
-        accountMessages.filter { !$0.isSubscription && $0.snoozedUntil == nil }
+        accountMessages.filter { !$0.isSubscription && $0.snoozedUntil == nil && !$0.isCompleted }
     }
 
-    /// 订阅：通知/营销/Newsletter。稍后的同样不在收件箱里。
+    /// 订阅：通知/营销/Newsletter。稍后和已完成的同样不在收件箱里。
     private var subscriptionMessages: [MailMessage] {
-        accountMessages.filter { $0.isSubscription && $0.snoozedUntil == nil }
+        accountMessages.filter { $0.isSubscription && $0.snoozedUntil == nil && !$0.isCompleted }
     }
 
     private var unreadCount: Int {
@@ -75,10 +73,10 @@ struct InboxView: View {
             .sorted { ($0.snoozedUntil ?? .distantFuture) < ($1.snoozedUntil ?? .distantFuture) }
     }
 
-    /// 已处理：点过「完成」的邮件（TASK-015 先记在本轮内存里，
-    /// IMAP 归档移走是 TASK-008 的范围）。
+    /// 已处理：点过「完成」的邮件（TASK-008：内存 + 缓存，杀进程还在；
+    /// 服务器上已归档移出 INBOX）。
     private var doneMessages: [MailMessage] {
-        accountMessages.filter { doneIds.contains($0.id) }
+        accountMessages.filter(\.isCompleted)
     }
 
     /// 顶栏随列表上滑淡出（上滑 120pt 后完全透明）。
@@ -173,26 +171,10 @@ struct InboxView: View {
 
     // MARK: - 背景
 
+    /// 页面背景（TASK-008）：设计令牌的底色 + 4 个柔和径向光斑，
+    /// 玻璃透出光斑。
     private var backgroundGradient: some View {
-        LinearGradient(
-            stops: [
-                Gradient.Stop(color: topColor, location: 0),
-                Gradient.Stop(color: bottomColor, location: 0.32),
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-        .ignoresSafeArea()
-    }
-
-    private var topColor: Color {
-        colorScheme == .dark
-            ? Color(white: 0.14)
-            : Color(red: 0.92, green: 0.94, blue: 0.98)
-    }
-
-    private var bottomColor: Color {
-        colorScheme == .dark ? Color.black : Color.white
+        ThemeBackgroundSpots()
     }
 
     // MARK: - 收件箱列表
@@ -545,13 +527,12 @@ struct InboxView: View {
         }
     }
 
-    /// 完成 = 记进已处理 Tab + 标已读（IMAP 归档移走是 TASK-008 的范围，
-    /// 这里只标已读）。已完成的邮件不再留在「稍后」里。
+    /// 完成 = 标已读 + 记进已处理 Tab + 后台归档到服务器
+    /// （TASK-008：归档失败只标已读，见 store.completeMessage）。
+    /// 已完成的邮件不再留在「稍后」里。
     private func markDone(_ message: MailMessage) {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        doneIds.insert(message.id)
-        store.cancelDefer(message)
-        store.markRead(message)
+        store.completeMessage(message)
     }
 
     /// 稍后：打开时间选择（TASK-025），选完才写缓存。

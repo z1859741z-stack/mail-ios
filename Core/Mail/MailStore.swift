@@ -35,6 +35,8 @@ final class MailStore {
     var pendingDeletion: MailMessage?
     /// 删除提交到服务器失败时的轻提示；界面显示后自动清除。
     var deleteError: String?
+    /// 归档提交到服务器失败时的轻提示（TASK-008）；界面显示后自动清除。
+    var archiveError: String?
     /// 演示模式下删掉的虚构邮件 id（本轮内存里记着，刷新不再出现）。
     private var deletedMockIds: Set<UUID> = []
     /// 已提交到服务器的删除 id：防重复提交（取消任务与立即提交两条路
@@ -179,6 +181,62 @@ final class MailStore {
         if let row = fetchCachedMessage(id: message.id) {
             row.isRead = true
             try? context.save()
+        }
+    }
+
+    /// 标为未读（TASK-008：详情「更多」菜单）：内存 + 缓存一起改。
+    /// 服务器 \Seen 同步是 TASK-022 的范围，这里只改本地。
+    func markUnread(_ message: MailMessage) {
+        guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+        messages[index].isRead = false
+        if let row = fetchCachedMessage(id: message.id) {
+            row.isRead = false
+            try? context.save()
+        }
+    }
+
+    // MARK: - 完成（TASK-008：标已读 + 从收件箱移走）
+
+    /// 完成：本地先标已读 + 记进已处理（内存 + 缓存，杀进程还在），
+    /// 再后台把服务器上的原信归档（Gmail 移出 INBOX，QQ 移到已归档）。
+    /// 归档失败：本地完成回滚，只留已读 + 轻提示（任务文件原话）。
+    /// 演示/示例邮件没有服务器，只做本地完成。
+    func completeMessage(_ message: MailMessage) {
+        guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+        messages[index].isRead = true
+        messages[index].isCompleted = true
+        if let row = fetchCachedMessage(id: message.id) {
+            row.isRead = true
+            row.isCompleted = true
+        } else {
+            var copy = message
+            copy.isRead = true
+            copy.isCompleted = true
+            context.insert(CachedMessage(message: copy))
+        }
+        try? context.save()
+        // 已完成的邮件不再留在「稍后」里。
+        cancelDefer(message)
+        guard let uid = message.imapUID, let provider = realProviders[message.accountId] else { return }
+        Task {
+            do {
+                try await provider.moveToArchive(uid: uid)
+            } catch {
+                // 回滚完成，只留已读；归档失败不卡界面。
+                if let idx = messages.firstIndex(where: { $0.id == message.id }) {
+                    messages[idx].isCompleted = false
+                }
+                if let row = fetchCachedMessage(id: message.id) {
+                    row.isCompleted = false
+                    try? context.save()
+                }
+                archiveError = Self.chineseError(error)
+                let shown = archiveError
+                Task {
+                    try? await Task.sleep(for: .seconds(5))
+                    if archiveError == shown { archiveError = nil }
+                }
+            }
         }
     }
 
@@ -558,6 +616,32 @@ final class MailStore {
 
     // MARK: - 正文
 
+    /// 取详情页要的整套数据（TASK-008）：HTML、内嵌图片、附件、收件人。
+    /// 演示模式：虚构正文本来就在内存里，不连网。
+    /// 真实账号取失败时退到纯文本（缓存/列表里的正文），详情页照常显示。
+    func fetchMessageDetail(id: UUID) async -> MessageDetail {
+        guard let message = messages.first(where: { $0.id == id }) else {
+            return .plainOnly("")
+        }
+        if demoMode {
+            return .plainOnly(message.body)
+        }
+        if let provider = realProviders[message.accountId] {
+            do {
+                if let uid = message.imapUID {
+                    return try await provider.fetchMessageDetail(uid: uid)
+                }
+                return try await provider.fetchMessageDetail(id: id)
+            } catch {
+                lastSyncError = Self.chineseError(error)
+            }
+        }
+        if let cached = fetchCachedMessage(id: id), !cached.body.isEmpty {
+            return .plainOnly(cached.body)
+        }
+        return .plainOnly(message.body)
+    }
+
     /// 先走网络取，失败再读缓存，最后才用列表里已有的正文（Mock 才有）。
     /// 演示模式：虚构正文本来就在内存里，不连网、不读缓存。
     func fetchBody(id: UUID, fallback: String) async -> String {
@@ -614,6 +698,10 @@ final class MailStore {
             // 稍后时间只从有值的那边贴：刚拉取的新结构体里 snoozedUntil 是 nil，
             // 直接覆盖会把已存的稍后时间冲掉；清稍后只走 cancelDefer / returnDueMessages。
             if let until = message.snoozedUntil { row.snoozedUntil = until }
+            // 已完成同理：只从有值的那边贴，服务器同步回来的新结构体里
+            // isCompleted 是 false，直接覆盖会把已存的完成冲掉；
+            // 归档失败回滚只走 completeMessage 里的失败分支。
+            if message.isCompleted { row.isCompleted = true }
             row.imapUID = message.imapUID.map(Int.init) ?? 0
             if !message.snippet.isEmpty { row.snippet = message.snippet }
             if !message.body.isEmpty { row.body = message.body }
@@ -631,6 +719,7 @@ final class MailStore {
             date: messages[index].date, isRead: messages[index].isRead,
             isStarred: messages[index].isStarred,
             snoozedUntil: messages[index].snoozedUntil,
+            isCompleted: messages[index].isCompleted,
             imapUID: messages[index].imapUID
         )
         if let row = fetchCachedMessage(id: id) {
