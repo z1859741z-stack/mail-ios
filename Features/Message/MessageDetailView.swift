@@ -92,7 +92,7 @@ struct MessageDetailView: View {
                     .padding(.top, 4)
                     .padding(.bottom, 110)
                 }
-                .onScrollGeometryChange(for: CGFloat.self, in: .scrollView, of: { $0.contentOffset.y }) { _, newY in
+                .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { _, newY in
                     // 下滑藏胶囊，上滑/回顶再出现。
                     if newY <= 0 {
                         showCapsule = true
