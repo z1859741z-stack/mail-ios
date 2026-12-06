@@ -43,7 +43,7 @@ struct SeagullSkyView: View {
                 drawGull(in: &context, size: size, u: 0.68, scale: 0.7, flap: 0.2)
             }
         } else {
-            TimelineView(TimelineView.Animation(minimumInterval: ProcessInfo.processInfo.isLowPowerModeEnabled ? 0.25 : nil)) { timeline in
+            TimelineView(.animation(minimumInterval: ProcessInfo.processInfo.isLowPowerModeEnabled ? 0.25 : nil)) { timeline in
                 Canvas { context, size in
                     let t = timeline.date.timeIntervalSinceReferenceDate
                     drawGull(in: &context, size: size, u: position(at: t, phase: 0.0), scale: 1.0, flap: flap(at: t, phase: 0.0))

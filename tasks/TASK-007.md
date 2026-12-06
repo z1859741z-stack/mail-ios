@@ -1,4 +1,4 @@
-status: blocked
+status: doing
 
 # TASK-007 收件箱改成伊森喜欢的款式（参考图 docs/design/ref-inbox.jpeg）
 
@@ -71,3 +71,7 @@ status: blocked
 3. run 47677665841：`SeagullSkyView.swift:46` `TimelineView.Animation` 不存在，`generic parameter 'Schedule' could not be inferred` → 未修。
 
 第 3 个的已知修复（下一轮直接改，不用再查）：把 `TimelineView(TimelineView.Animation(minimumInterval: ...))` 改回 `TimelineView(.animation(minimumInterval: ...))`。动画 schedule 的类型是 `TimelineSchedule.animation(...)` 那个静态方法，不是有 `TimelineView.Animation` 这个嵌套类型；最初那版 `.animation(...)` 是对的，是我多此一举改显式类型改错的。第一次 CI 只报了 PreferenceKey 的错，说明当时 `.animation(...)` 那行是能过的。
+
+## 恢复（2026-12-07 01:22 新一轮）
+
+按上一轮留下的已知修复改了一行（SeagullSkyView.swift:46 改回 `.animation(...)`），状态改回 doing，重新推 CI。若这次再红，按规矩停手等 Hark。
