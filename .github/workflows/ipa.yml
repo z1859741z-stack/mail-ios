@@ -24,6 +24,13 @@ jobs:
           cp -R build/Build/Products/Release-iphoneos/MailApp.app Payload/
           test -f Payload/MailApp.app/Assets.car || { echo '缺 Assets.car：图标没编进去'; exit 1; }
           /usr/libexec/PlistBuddy -c 'Print :UILaunchScreen' Payload/MailApp.app/Info.plist >/dev/null || { echo '缺 UILaunchScreen：会出现上下黑边'; exit 1; }
+          P=Payload/MailApp.app/Info.plist
+          fail(){ echo "回归检查失败：$1（见 docs/REGRESSIONS.md）"; exit 1; }
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' $P 2>/dev/null)" = "邮箱" ] || fail "R3 显示名不是 邮箱"
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' $P 2>/dev/null)" = "26.0" ] || fail "R5 最低版本不是 iOS 26"
+          ! grep -rq "InboxTabBar" --include=*.swift App Core Features || fail "R4 还在用自绘底栏 InboxTabBar"
+          grep -rq "tabBarMinimizeBehavior" --include=*.swift App Core Features || fail "R4 没用原生 tabBarMinimizeBehavior"
+          grep -rq "demoMode" --include=*.swift App Core Features || fail "R6 没有演示模式"
           zip -qry MailApp-unsigned.ipa Payload
           ls -la MailApp-unsigned.ipa
       - uses: actions/upload-artifact@v4

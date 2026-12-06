@@ -1,0 +1,16 @@
+# 回归清单（伊森 2026-12-07 02:20 定：前一版出现过的 bug，下一版绝不能再出现）
+
+每个出过的 bug 都在这里登记，并尽量变成 IPA 工作流里的自动检查：检查不过就不出包。
+Muse 每个 PR 必须对照本清单自查；Hark 出包前逐条核对，真机才能看的项目在交付时注明。
+
+| # | 首次出现 | 问题 | 原因 | 防线 |
+|---|---|---|---|---|
+| R1 | build 1 | App 图标不显示 | 图标没编进包 | ipa.yml：缺 Assets.car 不出包 |
+| R2 | build 1、build 3 | 上下黑边（兼容模式缩放） | Info.plist 缺 UILaunchScreen；build 3 是 TASK-006 加 info.properties 后把它冲掉 | ipa.yml：Info.plist 缺 UILaunchScreen 不出包 |
+| R3 | build 3 | 桌面名不是「邮箱」 | 同 R2，CFBundleDisplayName 被冲掉 | ipa.yml：显示名不是「邮箱」不出包 |
+| R4 | build 3 | 底栏是自绘胶囊，不是系统液态玻璃 | 没按 SPEC 用原生 TabView | ipa.yml：源码出现 InboxTabBar / 缺 tabBarMinimizeBehavior 不出包 |
+| R5 | build 3 | 最低版本仍是 iOS 18 | 待 TASK-015 | ipa.yml：MinimumOSVersion 不是 26.0 不出包 |
+| R6 | build 3 | 显示伊森真实邮件（隐私） | 无演示模式 | ipa.yml：源码缺 demoMode 默认 true 不出包；Hark 交付前看截图/代码确认 |
+| R7 | build 3 | 凌晨显示「早上好」 | 问候语没按时段 | 代码审查（TASK-014） |
+| R8 | build 3 | 海鸥压在文字上 | 布局 | 真机确认（TASK-014） |
+| R9 | build 3 | 顶栏平铺 QQ 等账号 | 没收成单胶囊菜单 | 代码审查（TASK-014） |
