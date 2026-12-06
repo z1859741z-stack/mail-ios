@@ -1,5 +1,6 @@
 import SwiftUI
 import Translation
+import QuickLook
 
 /// 存 TranslationSession 的容器。TranslationSession 本身不是 Sendable，
 /// 直接放 @State 里再传进 Task 会被 Swift 6 严格并发拦住；用一个
@@ -9,71 +10,118 @@ private final class TranslationSessionHolder: @unchecked Sendable {
     var session: TranslationSession?
 }
 
-/// 邮件详情页：发件人、主题、时间、正文；翻译是真实功能（Apple Translation 框架，设备端）。
+/// 正文显示模式：原文 / 译文 / 阅读模式（只看正文，去掉多余样式）。
+private enum BodyMode {
+    case original
+    case translated
+    case reading
+}
+
+/// 邮件详情页（TASK-008，参考图 docs/design/ref-detail.jpeg，
+///
+/// 只学布局和交互，不照抄）：
+/// 顶栏圆形返回 + 胶囊工具组（星标/翻译/阅读模式/更多），
+/// 主题大字 + 头像发件人时间 + 「收件人 我 ⌄」展开，
+/// 正文 WKWebView 渲染（HTML 统一样式、cid 内嵌图、远程图片可关），
+/// 附件圆角卡片 + Quick Look，底部悬浮「稍后 / 完成」。
+/// 翻译是真实功能（Apple Translation 框架，设备端）。
 struct MessageDetailView: View {
     let message: MailMessage
     let store: MailStore
 
-    @State private var bodyText = ""
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage("loadRemoteImages") private var loadRemoteImages = true
+
+    @State private var detail: MessageDetail?
+    @State private var isStarred: Bool
+    @State private var showRecipients = false
+    @State private var mode: BodyMode = .original
     @State private var translatedText: String?
-    @State private var isShowingTranslation = false
+    @State private var isTranslating = false
     @State private var sessionHolder = TranslationSessionHolder()
     @State private var translationError: String?
+    @State private var bodyHeight: CGFloat = 200
+    @State private var showCapsule = true
+    @State private var lastScrollOffset: CGFloat = 0
+    @State private var showSnoozeSheet = false
+    @State private var previewURL: URL?
+    @State private var toastMessage: String?
 
+    init(message: MailMessage, store: MailStore) {
+        self.message = message
+        self.store = store
+        _isStarred = State(initialValue: message.isStarred)
+    }
+
+    /// 正文是不是中文（中文不翻译，和原来一样）。
     private var isBodyChinese: Bool {
-        let letters = bodyText.unicodeScalars.filter { !$0.properties.isWhitespace }
+        let text = detail?.plainText ?? message.body
+        let letters = text.unicodeScalars.filter { !$0.properties.isWhitespace }
         guard !letters.isEmpty else { return true }
         let cjkCount = letters.filter { isCJK($0) }.count
         return cjkCount * 2 >= letters.count
     }
 
+    /// 当前要渲染的完整 HTML（原文 / 译文 / 阅读模式三路）。
+    private var currentHTML: String? {
+        guard let detail else { return nil }
+        let isDark = colorScheme == .dark
+        switch mode {
+        case .original:
+            return MailHTML.build(detail: detail, isDark: isDark, loadRemoteImages: loadRemoteImages)
+        case .translated:
+            return MailHTML.wrapPlainText(translatedText ?? detail.plainText, isDark: isDark)
+        case .reading:
+            return MailHTML.wrapPlainText(detail.plainText, isDark: isDark)
+        }
+    }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(message.senderName)
-                    .font(.headline)
-                Text(message.senderAddress)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Text(Self.dateText(for: message.date))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Divider()
-                Text(bodyText)
-                    .font(.body)
-                if isShowingTranslation, let translatedText {
-                    Divider()
-                    Label("翻译（简体中文）", systemImage: "translate")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Text(translatedText)
-                        .font(.body)
-                }
-                if let translationError {
-                    Text(translationError)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-        }
-        .navigationTitle(message.subject)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(isShowingTranslation ? "收起" : "翻译") {
-                    if isShowingTranslation {
-                        isShowingTranslation = false
-                    } else {
-                        translate()
+        ZStack(alignment: .bottom) {
+            VStack(spacing: 0) {
+                topBar
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        headerSection
+                        bodySection
+                        attachmentsSection
                     }
+                    .padding(.horizontal, ThemeSize.listMargin)
+                    .padding(.top, 4)
+                    .padding(.bottom, 110)
                 }
-                .disabled(isBodyChinese || sessionHolder.session == nil)
+                .onScrollGeometryChange(for: CGFloat.self, in: .scrollView, of: { $0.contentOffset.y }) { _, newY in
+                    // 下滑藏胶囊，上滑/回顶再出现。
+                    if newY <= 0 {
+                        showCapsule = true
+                    } else if newY > lastScrollOffset + 4 {
+                        showCapsule = false
+                    } else if newY < lastScrollOffset - 4 {
+                        showCapsule = true
+                    }
+                    lastScrollOffset = newY
+                }
+            }
+            if showCapsule {
+                bottomCapsule
+            }
+            if let toastMessage {
+                Text(toastMessage)
+                    .font(.subheadline)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .adaptiveGlass(in: Capsule())
+                    .padding(.bottom, 96)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .background(ThemeBackgroundSpots())
+        .toolbarVisibility(.hidden, for: .navigationBar)
         .task {
-            bodyText = await store.fetchBody(id: message.id, fallback: message.body)
+            // 打开即标已读（TASK-022 的分支也补了这一行，主线之前没做）。
+            store.markRead(message)
+            detail = await store.fetchMessageDetail(id: message.id)
         }
         .translationTask(
             TranslationSession.Configuration(
@@ -83,27 +131,345 @@ struct MessageDetailView: View {
         ) { session in
             sessionHolder.session = session
         }
+        .sheet(isPresented: $showSnoozeSheet) {
+            SnoozeSheet(
+                message: message,
+                onPick: { _, until in
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    store.deferMessage(message, until: until)
+                    showSnoozeSheet = false
+                    dismiss()
+                },
+                onCancel: { showSnoozeSheet = false }
+            )
+        }
+        .quickLookPreview($previewURL)
     }
 
-    private func translate() {
+    // MARK: - 顶栏
+
+    /// 左边圆形返回；右边一个胶囊工具组：星标、翻译、阅读模式、更多。
+    private var topBar: some View {
+        HStack {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Color.primaryText)
+                    .frame(width: ThemeSize.roundButton, height: ThemeSize.roundButton)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .adaptiveGlass(in: Circle())
+            Spacer()
+            HStack(spacing: 2) {
+                Button { toggleStar() } label: {
+                    Image(systemName: isStarred ? "star.fill" : "star")
+                        .foregroundStyle(isStarred ? Color.starGold : Color.primaryText)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                if isTranslating {
+                    ProgressView()
+                        .frame(width: 36, height: 36)
+                } else {
+                    Button { toggleTranslation() } label: {
+                        Image(systemName: "translate")
+                            .foregroundStyle(Color.primaryText)
+                            .frame(width: 36, height: 36)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .background(mode == .translated ? Color.primaryText.opacity(0.12) : .clear, in: Circle())
+                    .disabled(isBodyChinese || sessionHolder.session == nil)
+                }
+                Button { toggleReadingMode() } label: {
+                    Image(systemName: "doc.plaintext")
+                        .foregroundStyle(Color.primaryText)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .background(mode == .reading ? Color.primaryText.opacity(0.12) : .clear, in: Circle())
+                Menu {
+                    Button("标为未读") {
+                        store.markUnread(message)
+                        dismiss()
+                    }
+                    Button("移到废纸篓", role: .destructive) {
+                        store.deleteMessage(message)
+                        dismiss()
+                    }
+                    Button("复制发件人地址") {
+                        UIPasteboard.general.string = message.senderAddress
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        showToast("已复制发件人地址")
+                    }
+                    // 回复 / 全部回复 / 转发：要等 TASK-012 给写信加预填
+                    // （收件人/主题/引用正文），这里先不挂空按钮，见汇报。
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .foregroundStyle(Color.primaryText)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(4)
+            .adaptiveGlass(in: Capsule())
+        }
+        .padding(.horizontal, ThemeSize.listMargin)
+        .padding(.top, 8)
+        .padding(.bottom, 4)
+    }
+
+    // MARK: - 头部
+
+    private var headerSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(message.subject)
+                .font(ThemeFont.detailSubject)
+                .lineSpacing(ThemeFont.detailSubjectLineSpacing)
+                .foregroundStyle(Color.primaryText)
+            HStack(spacing: ThemeSize.avatarTextSpacing) {
+                SenderAvatarView(
+                    email: message.senderAddress,
+                    name: message.senderName,
+                    size: ThemeSize.avatar
+                )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(message.senderName)
+                        .font(ThemeFont.senderName)
+                        .foregroundStyle(Color.primaryText)
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            showRecipients.toggle()
+                        }
+                    } label: {
+                        Text("收件人 \(recipientsSummary) \(showRecipients ? "⌃" : "⌄")")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color.secondaryText)
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer()
+                Text(Self.timeText(for: message.date))
+                    .font(ThemeFont.dateText)
+                    .foregroundStyle(Color.weakText)
+            }
+            if showRecipients {
+                VStack(alignment: .leading, spacing: 6) {
+                    recipientRow(label: "发件人", value: message.senderAddress)
+                    recipientRow(label: "收件人", value: recipientsDetail)
+                    if let cc = detail?.cc, !cc.isEmpty {
+                        recipientRow(label: "抄送", value: cc.joined(separator: "、"))
+                    }
+                    recipientRow(label: "日期", value: Self.fullDateText(for: message.date))
+                }
+                .font(.system(size: 13))
+                .foregroundStyle(Color.secondaryText)
+                .padding(12)
+                .background(Color.glassBase, in: RoundedRectangle(cornerRadius: ThemeSize.cardCorner))
+            }
+        }
+    }
+
+    private func recipientRow(label: String, value: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(label)
+                .frame(width: 44, alignment: .leading)
+                .foregroundStyle(Color.weakText)
+            Text(value)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// 「收件人 我」：To 里有自己的账号地址就显示「我」，否则显示对方。
+    private var recipientsSummary: String {
+        guard let detail, !detail.to.isEmpty else { return "我" }
+        if let account = store.accounts.first(where: { $0.id == message.accountId }),
+           detail.to.contains(account.emailAddress) {
+            return "我"
+        }
+        if detail.to.count == 1 { return detail.to[0] }
+        return "\(detail.to[0]) 等 \(detail.to.count) 人"
+    }
+
+    private var recipientsDetail: String {
+        guard let detail, !detail.to.isEmpty else { return "我" }
+        return detail.to.joined(separator: "、")
+    }
+
+    // MARK: - 正文
+
+    private var bodySection: some View {
+        Group {
+            if let html = currentHTML {
+                MailBodyWebView(html: html, height: $bodyHeight)
+                    .frame(height: bodyHeight)
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity, minHeight: 200)
+            }
+            if isTranslating {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("正在翻译…")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.secondaryText)
+                }
+            }
+            if let translationError {
+                Text(translationError)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    // MARK: - 附件
+
+    private var attachmentsSection: some View {
+        Group {
+            if let detail, !detail.attachments.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("附件（\(detail.attachments.count)）")
+                        .font(ThemeFont.sectionTitle)
+                        .foregroundStyle(Color.weakText)
+                    ForEach(detail.attachments) { attachment in
+                        Button { openAttachment(attachment) } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "doc")
+                                    .foregroundStyle(Color.secondaryText)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(attachment.filename)
+                                        .font(.subheadline)
+                                        .foregroundStyle(Color.primaryText)
+                                        .lineLimit(1)
+                                    if let sizeText = attachment.sizeText {
+                                        Text(sizeText)
+                                            .font(ThemeFont.dateText)
+                                            .foregroundStyle(Color.weakText)
+                                    }
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote)
+                                    .foregroundStyle(Color.weakText)
+                            }
+                            .padding(12)
+                            .background(Color.glassBase, in: RoundedRectangle(cornerRadius: ThemeSize.cardCorner))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - 底部悬浮胶囊
+
+    private var bottomCapsule: some View {
+        HStack(spacing: 0) {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                showSnoozeSheet = true
+            } label: {
+                Label("稍后", systemImage: "clock")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.plain)
+            Divider()
+                .frame(height: 20)
+            Button {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                store.completeMessage(message)
+                dismiss()
+            } label: {
+                Label("完成", systemImage: "checkmark")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.plain)
+        }
+        .font(.system(size: 16, weight: .medium))
+        .foregroundStyle(Color.primaryText)
+        .padding(.vertical, 12)
+        .padding(.horizontal, 8)
+        .adaptiveGlass(in: Capsule())
+        .padding(.horizontal, 60)
+        .padding(.bottom, 16)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    // MARK: - 动作
+
+    private func toggleStar() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        store.toggleStar(message)
+        isStarred.toggle()
+    }
+
+    private func toggleReadingMode() {
+        mode = mode == .reading ? .original : .reading
+    }
+
+    /// 翻译按钮：整页切换译文/原文（沿用现有 Apple Translation 逻辑），
+    /// 翻译中有轻量进度提示。
+    private func toggleTranslation() {
+        if mode == .translated {
+            mode = .original
+            return
+        }
+        guard let detail else { return }
+        isTranslating = true
         translationError = nil
-        // Task.detached：翻译在非隔离上下文里跑，TranslationSession 不经过
-        // 主线程中转，Swift 6 严格并发才放行；UI 更新用 MainActor.run 回主线程。
-        let text = bodyText
+        let text = detail.plainText
         let holder = sessionHolder
         Task.detached {
-            guard let session = holder.session else { return }
+            guard let session = holder.session else {
+                await MainActor.run { isTranslating = false }
+                return
+            }
             do {
                 let response = try await session.translate(text)
                 await MainActor.run {
                     translatedText = response.targetText
-                    isShowingTranslation = true
+                    mode = .translated
+                    isTranslating = false
                 }
             } catch {
                 await MainActor.run {
                     translationError = "翻译失败：\(error.localizedDescription)"
+                    isTranslating = false
                 }
             }
+        }
+    }
+
+    /// 附件点开：数据写临时文件，Quick Look 打开。
+    private func openAttachment(_ attachment: MailAttachment) {
+        guard let data = attachment.data else {
+            showToast("附件数据还没取到，请重试")
+            return
+        }
+        let safeName = attachment.filename
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "\\", with: "_")
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(safeName.isEmpty ? "附件" : safeName)
+        do {
+            try data.write(to: url, options: .atomic)
+            previewURL = url
+        } catch {
+            showToast("附件打不开，请重试")
+        }
+    }
+
+    private func showToast(_ text: String) {
+        toastMessage = text
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            if toastMessage == text { toastMessage = nil }
         }
     }
 
@@ -115,7 +481,20 @@ struct MessageDetailView: View {
             || (0xFF00...0xFFEF).contains(v)
     }
 
-    private static func dateText(for date: Date) -> String {
+    /// 今天显示时分，否则月-日（和列表行同一口径）。
+    private static func timeText(for date: Date) -> String {
+        if Calendar.current.isDateInToday(date) {
+            let formatter = DateFormatter()
+            formatter.dateFormat = "HH:mm"
+            return formatter.string(from: date)
+        } else {
+            let formatter = DateFormatter()
+            formatter.dateFormat = "MM-dd"
+            return formatter.string(from: date)
+        }
+    }
+
+    private static func fullDateText(for date: Date) -> String {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         formatter.timeStyle = .short

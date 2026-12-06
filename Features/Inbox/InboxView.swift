@@ -30,7 +30,6 @@ struct InboxView: View {
     /// 稍后时间选择：正在给哪封邮件选稍后（TASK-025）。
     @State private var pendingDeferMessage: MailMessage?
     @State private var showDeferSheet = false
-    @State private var customDeferDate = Date()
     /// 稍后 toast：刚稍后的邮件 + 时间，5 秒内可撤销（TASK-025）。
     @State private var snoozeToast: (message: MailMessage, until: Date)?
     @State private var headerOffset: CGFloat = 0
@@ -138,7 +137,14 @@ struct InboxView: View {
         }
         .sheet(isPresented: $showDeferSheet) {
             if let message = pendingDeferMessage {
-                deferSheet(message: message)
+                SnoozeSheet(
+                    message: message,
+                    onPick: { picked, until in
+                        deferMessage(picked, until: until)
+                        showDeferSheet = false
+                    },
+                    onCancel: { showDeferSheet = false }
+                )
             }
         }
         .task {
@@ -539,7 +545,6 @@ struct InboxView: View {
     private func showDeferOptions(for message: MailMessage) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         pendingDeferMessage = message
-        customDeferDate = Date().addingTimeInterval(3600)
         showDeferSheet = true
     }
 
@@ -594,6 +599,15 @@ struct InboxView: View {
                 .adaptiveGlass(in: Capsule())
                 .padding(.bottom, 96)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
+        } else if let error = store.archiveError {
+            // 归档失败（TASK-008）：完成已回滚，只标了已读。
+            Text(error)
+                .font(.subheadline)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .adaptiveGlass(in: Capsule())
+                .padding(.bottom, 96)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
         } else if let toast = snoozeToast {
             // 稍后 toast（TASK-025）：「已稍后至 X · 撤销」，5 秒自动消失。
             HStack(spacing: 12) {
@@ -612,74 +626,6 @@ struct InboxView: View {
             .padding(.bottom, 96)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
-    }
-
-    // MARK: - 稍后时间选择（TASK-025）
-
-    /// 稍后 sheet：今晚 / 明早 / 下周一三个快捷时间 + 自选时间。
-    private func deferSheet(message: MailMessage) -> some View {
-        NavigationStack {
-            List {
-                Section {
-                    Button("今晚 21:00") {
-                        deferMessage(message, until: Self.tonight())
-                        showDeferSheet = false
-                    }
-                    Button("明早 8:00") {
-                        deferMessage(message, until: Self.tomorrowMorning())
-                        showDeferSheet = false
-                    }
-                    Button("下周一 8:00") {
-                        deferMessage(message, until: Self.nextMondayMorning())
-                        showDeferSheet = false
-                    }
-                }
-                Section("自选时间") {
-                    DatePicker(
-                        "时间", selection: $customDeferDate,
-                        in: Date()...Date().addingTimeInterval(30 * 24 * 3600),
-                        displayedComponents: [.date, .hourAndMinute]
-                    )
-                    Button("稍后到这个时间") {
-                        deferMessage(message, until: customDeferDate)
-                        showDeferSheet = false
-                    }
-                }
-            }
-            .navigationTitle("稍后")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { showDeferSheet = false }
-                }
-            }
-        }
-        .presentationDetents([.medium])
-    }
-
-    /// 今晚 21:00（已过 21 点就顺延到明天 21 点）。
-    private static func tonight() -> Date {
-        let now = Date()
-        let todayNine = Calendar.current.date(
-            bySettingHour: 21, minute: 0, second: 0, of: now
-        ) ?? now
-        if todayNine > now { return todayNine }
-        return Calendar.current.date(byAdding: .day, value: 1, to: todayNine) ?? todayNine
-    }
-
-    /// 明早 8:00。
-    private static func tomorrowMorning() -> Date {
-        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
-        return Calendar.current.date(bySettingHour: 8, minute: 0, second: 0, of: tomorrow) ?? tomorrow
-    }
-
-    /// 下周一 8:00。
-    private static func nextMondayMorning() -> Date {
-        Calendar.current.nextDate(
-            after: Date(),
-            matching: DateComponents(hour: 8, minute: 0, weekday: 2),
-            matchingPolicy: .nextTime
-        ) ?? Date()
     }
 
     /// 稍后时间中文显示：今天 / 明天 / 周X / MM-dd + HH:mm。
