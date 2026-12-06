@@ -30,6 +30,11 @@ targets:
     info:
       path: App/Info.plist
       properties:
+        CFBundleDisplayName: 邮箱
+        CFBundleName: 邮箱
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
         CFBundleURLTypes:
           - CFBundleURLName: com.z1859741z.mailapp
             CFBundleURLSchemes:
@@ -42,7 +47,7 @@ targets:
         INFOPLIST_KEY_CFBundleName: 邮箱
         SWIFT_VERSION: 6.0
         MARKETING_VERSION: 1.0
-        CURRENT_PROJECT_VERSION: 2
+        CURRENT_PROJECT_VERSION: 4
         CODE_SIGNING_ALLOWED: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_UILaunchScreen_Generation: YES

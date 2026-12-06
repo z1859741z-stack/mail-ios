@@ -23,6 +23,7 @@ jobs:
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/MailApp.app Payload/
           test -f Payload/MailApp.app/Assets.car || { echo '缺 Assets.car：图标没编进去'; exit 1; }
+          /usr/libexec/PlistBuddy -c 'Print :UILaunchScreen' Payload/MailApp.app/Info.plist >/dev/null || { echo '缺 UILaunchScreen：会出现上下黑边'; exit 1; }
           zip -qry MailApp-unsigned.ipa Payload
           ls -la MailApp-unsigned.ipa
       - uses: actions/upload-artifact@v4
