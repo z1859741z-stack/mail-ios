@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-008 邮件详情页改成伊森喜欢的款式（参考图 docs/design/ref-detail.jpeg）
 
