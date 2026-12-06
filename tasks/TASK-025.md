@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-025 稍后持久化：杀进程不丢，到点回收件箱
 
