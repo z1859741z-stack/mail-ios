@@ -14,6 +14,7 @@ struct InboxView: View {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("displayName") private var displayName = "伊森"
     @Namespace private var tabNamespace
+    @Namespace private var zoomNamespace
 
     @State private var selectedAccountId: UUID?
     @State private var selectedTab: InboxTab = .inbox
@@ -77,7 +78,7 @@ struct InboxView: View {
             }
             .navigationDestination(item: $selectedMessage) { message in
                 MessageDetailView(message: message, store: store)
-                    .navigationTransition(.zoom)
+                    .navigationTransition(.zoom(sourceID: message.id, in: zoomNamespace))
             }
             .sheet(isPresented: $showCompose) {
                 ComposeView(store: store)
@@ -373,6 +374,7 @@ struct InboxView: View {
             selectedMessage = message
         } label: {
             rowContent(message)
+                .matchedTransitionSource(id: message.id, in: zoomNamespace)
         }
         .buttonStyle(PressScaleButtonStyle())
         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
@@ -481,6 +483,7 @@ struct InboxView: View {
             selectedMessage = message
         } label: {
             rowContent(message)
+                .matchedTransitionSource(id: message.id, in: zoomNamespace)
         }
         .buttonStyle(PressScaleButtonStyle())
         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
