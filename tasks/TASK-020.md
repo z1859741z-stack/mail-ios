@@ -1,4 +1,4 @@
-status: todo
+status: later
 
 # TASK-020 已发送箱与服务器同步（IMAP 已发送文件夹）
 
