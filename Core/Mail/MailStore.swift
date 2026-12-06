@@ -13,10 +13,20 @@ final class MailStore {
     private var realProviders: [UUID: SwiftMailProvider] = [:]
 
     var accounts: [Account] = []
-    /// 列表和筛选用的账号：没加真实账号时用 Mock 的 3 个示例账号，
+    /// 演示模式（TASK-017）：默认开。开着时只显示虚构邮件，
+    /// 不连网、不读 SwiftData 里的真实缓存。关掉才显示真实邮件。
+    /// 没存过时默认 true（App 启动时也 register(defaults:) 兜底）。
+    var demoMode: Bool {
+        UserDefaults.standard.object(forKey: "demoMode") == nil
+            ? true
+            : UserDefaults.standard.bool(forKey: "demoMode")
+    }
+    /// 列表和筛选用的账号：演示模式下用虚构的 3 个示例账号；
+    /// 非演示模式、没加真实账号时也用它们顶着，
     /// 这样示例邮件的圆点颜色和筛选还能对上。
     var displayAccounts: [Account] {
-        accounts.isEmpty ? mockProvider.accounts : accounts
+        if demoMode { return mockProvider.accounts }
+        return accounts.isEmpty ? mockProvider.accounts : accounts
     }
     var messages: [MailMessage] = []
     /// 已发送的本地记录，按时间倒序。
@@ -153,7 +163,11 @@ final class MailStore {
 
     /// 发一封邮件。返回 nil 表示成功，否则是中文错误。
     /// 成功后在本地记一条已发送（服务器已发送箱同步以后再说）。
+    /// 演示模式下不发：不发起任何 SMTP 请求。
     func sendMail(from account: Account, toText: String, subject: String, body: String) async -> String? {
+        if demoMode {
+            return "演示模式已开启，关闭演示模式后才能发送邮件"
+        }
         let recipients = toText
             .split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -188,6 +202,12 @@ final class MailStore {
     func fetchInbox() async {
         isLoading = true
         defer { isLoading = false }
+        if demoMode {
+            // 演示模式：只用虚构数据，不连网、不读真实缓存。
+            messages = (try? await mockProvider.fetchInbox()) ?? []
+            lastSyncError = nil
+            return
+        }
         guard !accounts.isEmpty else {
             messages = (try? await mockProvider.fetchInbox()) ?? []
             lastSyncError = nil
@@ -224,9 +244,13 @@ final class MailStore {
     // MARK: - 正文
 
     /// 先走网络取，失败再读缓存，最后才用列表里已有的正文（Mock 才有）。
+    /// 演示模式：虚构正文本来就在内存里，不连网、不读缓存。
     func fetchBody(id: UUID, fallback: String) async -> String {
         guard let message = messages.first(where: { $0.id == id }) else {
             return fallback
+        }
+        if demoMode {
+            return message.body.isEmpty ? fallback : message.body
         }
         if let provider = realProviders[message.accountId] {
             do {

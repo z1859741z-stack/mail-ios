@@ -14,6 +14,8 @@ struct InboxView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("displayName") private var displayName = "伊森"
+    /// 演示模式（TASK-017）：开着时问候不用真名，顶栏账号筛显示虚构账号。
+    @AppStorage("demoMode") private var demoMode = true
     @Namespace private var zoomNamespace
 
     @State private var selectedAccountId: UUID?
@@ -322,6 +324,8 @@ struct InboxView: View {
     }
 
     private func shortName(for account: Account) -> String {
+        // 演示模式：虚构账号直接显示虚构名，不显示 QQ / Gmail 这类真实品牌。
+        if demoMode { return account.displayName }
         switch account.type {
         case .qq: return "QQ"
         case .gmail: return "Gmail"
@@ -332,7 +336,7 @@ struct InboxView: View {
 
     private var greeting: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("\(greetingWord)，\(displayName)。")
+            Text(demoMode ? "你好。" : "\(greetingWord)，\(displayName)。")
                 .font(.title3)
                 .fontWeight(.semibold)
             HStack(spacing: 4) {
