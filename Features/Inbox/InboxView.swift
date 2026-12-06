@@ -5,7 +5,8 @@ import UIKit
 /// 学布局和细节，不照抄文字和图标）。
 ///
 /// 结构：顶部渐变背景 + 顶栏（头像/账号筛/写信）+ 问候区（+ 两只小海鸥）
-/// + 「来信 / 订阅」分组列表 + 底部悬浮胶囊 Tab。
+/// + 「来信 / 订阅」分组列表 + iOS 26 原生 TabView 底栏
+/// （TASK-015：收件箱 / 稍后 / 星标 / 已处理 / 搜索，滚动时底栏缩成小胶囊）。
 /// 顶栏和问候区在列表里，会随列表上滑一起淡出；下拉刷新是自定义
 /// 的海鸥细线条指示，不用系统菊花。
 struct InboxView: View {
@@ -13,15 +14,15 @@ struct InboxView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("displayName") private var displayName = "伊森"
-    @Namespace private var tabNamespace
     @Namespace private var zoomNamespace
 
     @State private var selectedAccountId: UUID?
-    @State private var selectedTab: InboxTab = .inbox
+    @State private var selectedTab: MainTab = .inbox
     @State private var selectedMessage: MailMessage?
     @State private var showCompose = false
     @State private var showSettings = false
     @State private var deferredIds: Set<UUID> = []
+    @State private var doneIds: Set<UUID> = []
     @State private var appeared = false
     @State private var headerOffset: CGFloat = 0
     @State private var headerBaseline: CGFloat?
@@ -59,6 +60,12 @@ struct InboxView: View {
         accountMessages.filter { deferredIds.contains($0.id) }
     }
 
+    /// 已处理：点过「完成」的邮件（TASK-015 先记在本轮内存里，
+    /// IMAP 归档移走是 TASK-008 的范围）。
+    private var doneMessages: [MailMessage] {
+        accountMessages.filter { doneIds.contains($0.id) }
+    }
+
     /// 顶栏随列表上滑淡出（上滑 120pt 后完全透明）。
     private var headerOpacity: Double {
         headerOffset >= 0 ? 1 : max(0, 1 + Double(headerOffset) / 120)
@@ -67,47 +74,57 @@ struct InboxView: View {
     // MARK: - 主体
 
     var body: some View {
+        TabView(selection: $selectedTab) {
+            Tab("收件箱", systemImage: "envelope", value: MainTab.inbox) {
+                tabRoot { inboxList }
+            }
+            .badge(unreadCount)
+            Tab("稍后", systemImage: "clock", value: .deferred) {
+                tabRoot {
+                    simpleList(title: "稍后", messages: deferredMessages, emptyText: "暂无稍后的邮件", swipeStyle: .deferred)
+                }
+            }
+            Tab("星标", systemImage: "star", value: .starred) {
+                tabRoot {
+                    simpleList(title: "星标", messages: starredMessages, emptyText: "还没有星标邮件", swipeStyle: .inbox)
+                }
+            }
+            Tab("已处理", systemImage: "checkmark.square", value: .done) {
+                tabRoot {
+                    simpleList(title: "已处理", messages: doneMessages, emptyText: "还没有已处理的邮件", swipeStyle: .inbox)
+                }
+            }
+            Tab(role: .search) {
+                tabRoot { searchPlaceholder }
+            }
+        }
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .sheet(isPresented: $showCompose) {
+            ComposeView(store: store)
+        }
+        .sheet(isPresented: $showSettings) {
+            AccountsView(store: store)
+        }
+        .task {
+            await store.fetchInbox()
+        }
+        .onAppear {
+            withAnimation(.easeOut(duration: 0.4)) { appeared = true }
+        }
+    }
+
+    /// 一个 Tab 的根：背景光斑 + NavigationStack，详情用 zoom 过渡。
+    /// 每个 Tab 各自一个 NavigationStack，点行进详情才不会串 Tab。
+    private func tabRoot<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         NavigationStack {
             ZStack {
                 backgroundGradient
-                tabContent
-            }
-            .overlay(alignment: .bottom) {
-                InboxTabBar(selected: $selectedTab, unreadCount: unreadCount, namespace: tabNamespace)
-                    .padding(.bottom, 10)
+                content()
             }
             .navigationDestination(item: $selectedMessage) { message in
                 MessageDetailView(message: message, store: store)
                     .navigationTransition(.zoom(sourceID: message.id, in: zoomNamespace))
             }
-            .sheet(isPresented: $showCompose) {
-                ComposeView(store: store)
-            }
-            .sheet(isPresented: $showSettings) {
-                AccountsView(store: store)
-            }
-            .task {
-                await store.fetchInbox()
-            }
-            .onAppear {
-                withAnimation(.easeOut(duration: 0.4)) { appeared = true }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var tabContent: some View {
-        switch selectedTab {
-        case .inbox:
-            inboxList
-        case .deferred:
-            simpleList(title: "稍后", messages: deferredMessages, emptyText: "暂无稍后的邮件", swipeStyle: .deferred)
-        case .starred:
-            simpleList(title: "星标", messages: starredMessages, emptyText: "还没有星标邮件", swipeStyle: .inbox)
-        case .all:
-            simpleList(title: "全部邮件", messages: accountMessages, emptyText: "还没有邮件", swipeStyle: .inbox)
-        case .search:
-            searchPlaceholder
         }
     }
 
@@ -166,9 +183,6 @@ struct InboxView: View {
         .coordinateSpace(name: "InboxScroll")
         .onPreferenceChange(HeaderOffsetKey.self, perform: handleHeaderOffset)
         .animation(.easeInOut(duration: 0.25), value: store.messages)
-        .safeAreaInset(edge: .bottom) {
-            Color.clear.frame(height: 84)
-        }
         .overlay(alignment: .top) {
             pullIndicator
         }
@@ -437,9 +451,12 @@ struct InboxView: View {
         }
     }
 
-    /// 完成 = 标已读（IMAP 归档移走是 TASK-008 的范围，这里只标已读）。
+    /// 完成 = 记进已处理 Tab + 标已读（IMAP 归档移走是 TASK-008 的范围，
+    /// 这里只标已读）。已完成的邮件不再留在「稍后」里。
     private func markDone(_ message: MailMessage) {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        doneIds.insert(message.id)
+        deferredIds.remove(message.id)
         store.markRead(message)
     }
 
@@ -474,9 +491,6 @@ struct InboxView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .safeAreaInset(edge: .bottom) {
-            Color.clear.frame(height: 84)
-        }
     }
 
     private func simpleRow(_ message: MailMessage, index: Int, swipeStyle: RowSwipe) -> some View {
@@ -532,6 +546,15 @@ struct InboxView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+}
+
+/// 底部 Tab（TASK-015：iOS 26 原生 TabView；搜索没有 value，
+/// 用 `Tab(role: .search)`，由系统渲染成右侧圆形玻璃按钮）。
+private enum MainTab: Hashable {
+    case inbox
+    case deferred
+    case starred
+    case done
 }
 
 /// 顶栏偏移量（相对静止位置）：供下拉刷新和顶栏淡出用。
