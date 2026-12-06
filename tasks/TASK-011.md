@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-011 v3 搜索：统一收件箱内搜索（主题 / 发件人 / 正文）
 
