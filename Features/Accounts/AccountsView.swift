@@ -16,6 +16,8 @@ struct AccountsView: View {
     @AppStorage("appearance") private var appearance = AppAppearance.system
     /// 减弱动画（TASK-012）：开着时入场动画直接显示终态（与系统设置是「或」）。
     @AppStorage("reduceMotion") private var reduceMotion = false
+    /// 后台刷新（TASK-018）：默认开。关掉后不再后台同步，打开 App 时照常同步。
+    @AppStorage("backgroundRefreshEnabled") private var backgroundRefreshEnabled = true
     @State private var showAdd = false
     @State private var showSent = false
 
@@ -90,6 +92,16 @@ struct AccountsView: View {
                     Text("关掉后邮件正文里的远程图片不再加载（防追踪像素），只显示占位；内嵌图片不受影响。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                }
+
+                Section("后台刷新") {
+                    Toggle("后台刷新", isOn: $backgroundRefreshEnabled)
+                    Text("开着时系统会定期在后台同步收件箱，有新邮件时发本地通知（只显示发件人和主题，不含正文内容）。刷新时机、流量由系统决定，不自己保活；关掉后不再后台同步，打开 App 时照常同步。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .onChange(of: backgroundRefreshEnabled) {
+                    BackgroundRefreshManager.shared.applyEnabledSetting()
                 }
 
                 Section("说明") {

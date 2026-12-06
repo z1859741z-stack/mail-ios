@@ -8,10 +8,14 @@ struct MailAppApp: App {
 
     init() {
         // 演示模式默认开（TASK-017，见 docs/design/SPEC.md「演示模式」）。
-        UserDefaults.standard.register(defaults: ["demoMode": true])
+        // 后台刷新默认开（TASK-018）。
+        UserDefaults.standard.register(defaults: ["demoMode": true, "backgroundRefreshEnabled": true])
         let container = try! ModelContainer(for: StoredAccount.self, CachedMessage.self, SentMessage.self)
         self.container = container
-        _store = State(initialValue: MailStore(container: container))
+        let store = MailStore(container: container)
+        _store = State(initialValue: store)
+        // 后台刷新（TASK-018）：注册必须在启动完成前同步做。
+        BackgroundRefreshManager.register(store: store)
     }
 
     var body: some Scene {
