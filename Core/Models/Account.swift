@@ -34,6 +34,20 @@ struct Account: Identifiable {
     let emailAddress: String
     let type: AccountType
     let color: Color
+    /// 同步开关（TASK-012）：关掉后不再拉取该账号。
+    let syncEnabled: Bool
+
+    init(
+        id: UUID, displayName: String, emailAddress: String,
+        type: AccountType, color: Color, syncEnabled: Bool = true
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.emailAddress = emailAddress
+        self.type = type
+        self.color = color
+        self.syncEnabled = syncEnabled
+    }
 }
 
 extension Account {
@@ -45,5 +59,6 @@ extension Account {
         self.emailAddress = stored.emailAddress
         self.type = stored.type
         self.color = stored.type.color
+        self.syncEnabled = stored.syncEnabled
     }
 }

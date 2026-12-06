@@ -12,6 +12,10 @@ struct AccountsView: View {
     @AppStorage("loadRemoteImages") private var loadRemoteImages = true
     /// 演示模式（TASK-017）：默认开，只显示虚构邮件。
     @AppStorage("demoMode") private var demoMode = true
+    /// 外观（TASK-012）：跟随系统 / 浅色 / 深色，根视图据此定配色。
+    @AppStorage("appearance") private var appearance = AppAppearance.system
+    /// 减弱动画（TASK-012）：开着时入场动画直接显示终态（与系统设置是「或」）。
+    @AppStorage("reduceMotion") private var reduceMotion = false
     @State private var showAdd = false
     @State private var showSent = false
 
@@ -33,6 +37,13 @@ struct AccountsView: View {
                             Text(account.emailAddress)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
+                            // 同步开关（TASK-012）：关掉后不再拉取该账号，
+                            // 已缓存的邮件仍显示。
+                            Toggle("同步", isOn: Binding(
+                                get: { account.syncEnabled },
+                                set: { store.setSyncEnabled(account, enabled: $0) }
+                            ))
+                            .font(.subheadline)
                         }
                     }
                     .onDelete { indexSet in
@@ -40,6 +51,19 @@ struct AccountsView: View {
                             store.deleteAccount(store.accounts[index])
                         }
                     }
+                }
+
+                Section("外观") {
+                    Picker("外观", selection: $appearance) {
+                        ForEach(AppAppearance.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    Toggle("减弱动画", isOn: $reduceMotion)
+                    Text("开着时开屏入场与邮件行入场动画直接显示终态，不做位移与缩放；与系统「减弱动态效果」是「或」的关系。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
 
                 Section {
