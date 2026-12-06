@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-016 性能与同步按 ARCHITECTURE「性能与同步」落实
 
