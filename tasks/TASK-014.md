@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-014 左滑三键 + 删除撤销 + 空状态页 + 头像进设置
 
