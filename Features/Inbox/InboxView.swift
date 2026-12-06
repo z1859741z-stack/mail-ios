@@ -312,6 +312,7 @@ struct InboxView: View {
         case .qq: return "QQ"
         case .gmail: return "Gmail"
         case .outlook: return "Outlook"
+        case .netease: return "网易"
         }
     }
 

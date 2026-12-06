@@ -2,7 +2,7 @@ import Foundation
 import SwiftMail
 
 /// 发信（SwiftMail 1.18.0 的 SMTPServer，TASK-003 已定）。
-/// QQ / Gmail 走 465 隐式 TLS + 密码登录；Outlook 走 587 STARTTLS + OAuth2 XOAUTH2，
+/// QQ / Gmail / 163 走 465 隐式 TLS + 密码登录；Outlook 走 587 STARTTLS + OAuth2 XOAUTH2，
 /// token 过期自动刷新（OutlookTokenStore）。凭据每次现取现用，只进 Keychain，不写日志。
 enum SwiftMailSender {
     enum SendError: Error {
@@ -21,6 +21,7 @@ enum SwiftMailSender {
         case .qq: return ("smtp.qq.com", 465)
         case .gmail: return ("smtp.gmail.com", 465)
         case .outlook: return ("smtp.office365.com", 587)
+        case .netease: return ("smtp.163.com", 465)
         }
     }
 
@@ -48,7 +49,7 @@ enum SwiftMailSender {
             case .outlook:
                 let token = try await OutlookTokenStore.shared.validAccessToken(accountId: account.id)
                 try await server.authenticateXOAUTH2(email: account.emailAddress, accessToken: token)
-            case .qq, .gmail:
+            case .qq, .gmail, .netease:
                 guard let password = try? KeychainStore.fetch(accountId: account.id, kind: .password) else {
                     throw SendError.noCredential
                 }
