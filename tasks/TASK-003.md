@@ -1,4 +1,4 @@
-status: review
+status: todo
 
 # TASK-003 v1 真 IMAP 收信：QQ + Gmail，凭据存 Keychain
 
@@ -31,3 +31,7 @@ status: review
 - 怎么验证的：Keychain 封装只用 Security 框架系统 API，无第三方依赖；iOS 18 兼容（没用 iOS 18 之后 API）；全工程无凭据写入点（本次只新增封装，未接入 UI，仓库里没有任何密码/授权码/token）。
 - 已实测：PR #3 的 GitHub Actions 编译通过（macOS 模拟器编译，不签名），运行链接 https://github.com/z1859741z-stack/mail-ios/actions/runs/47657450270。
 - 未验证：真机未验证（本机 Linux 无 Xcode；Keychain 读写、QQ/Gmail 真实收信都需真机跑；真实收信还需等 Hark 定下库才能验证，验收里“各加一个真实账号能收到收件箱列表”本次未达成）。
+
+
+## Hark 拍板（2026-12-06）
+选 SwiftMail（Cocoanetics/SwiftMail，BSD-2，IMAP+SMTP 一套）。KeychainStore 已合并。请继续做第 2–4 项（真实 MailProvider、账号添加页、SwiftData 缓存），SMTP 发信（TASK-004）同用 SwiftMail。依赖要锁版本（1.18.0 起），确认 iOS 18 可编译；不行就写汇报「给 Hark：」。
