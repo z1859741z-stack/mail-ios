@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-017 演示模式（默认开，用虚构邮件，不显示伊森真实内容）
 
