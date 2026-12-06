@@ -37,6 +37,8 @@ final class MailStore {
     var deleteError: String?
     /// 归档提交到服务器失败时的轻提示（TASK-008）；界面显示后自动清除。
     var archiveError: String?
+    /// 已读 / 星标同步到服务器失败时的轻提示（TASK-022）；5 秒后自动清除。
+    var flagError: String?
     /// 演示模式下删掉的虚构邮件 id（本轮内存里记着，刷新不再出现）。
     private var deletedMockIds: Set<UUID> = []
     /// 已提交到服务器的删除 id：防重复提交（取消任务与立即提交两条路
@@ -174,13 +176,35 @@ final class MailStore {
         messages.removeAll { $0.accountId == account.id }
     }
 
-    /// 标已读：内存 + 缓存一起改。
+    /// 标已读：内存 + 缓存一起改；真实邮件后台把 \Seen 同步到服务器
+    /// （TASK-022），失败回滚本地 + 轻提示。演示/示例邮件不同步
+    /// （没有 imapUID 或没有真实 provider，自然跳过）。
+    /// 已是已读时不重复同步：详情页每次打开都会调这里（TASK-022 第 4 条）。
     func markRead(_ message: MailMessage) {
         guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+        guard !messages[index].isRead else { return }
         messages[index].isRead = true
         if let row = fetchCachedMessage(id: message.id) {
             row.isRead = true
             try? context.save()
+        }
+        guard let uid = message.imapUID,
+              let provider = realProviders[message.accountId],
+              !demoMode else { return }
+        Task {
+            do {
+                try await provider.setFlags(uid: uid, flags: [.seen], operation: .add)
+            } catch {
+                // 失败回滚：本地改回未读 + 缓存改回 + 轻提示（与删除同一套做法）。
+                if let i = messages.firstIndex(where: { $0.id == message.id }) {
+                    messages[i].isRead = false
+                }
+                if let row = fetchCachedMessage(id: message.id) {
+                    row.isRead = false
+                    try? context.save()
+                }
+                showFlagError("标已读失败，已恢复未读状态")
+            }
         }
     }
 
@@ -245,14 +269,46 @@ final class MailStore {
         }
     }
 
-    /// 星标切换（TASK-014，行左滑）：内存 + 缓存一起改。
-    /// 服务器 \Flagged 同步以后任务再做（与「完成」的 IMAP 归档同类，见 TASK-008）。
+    /// 星标切换：内存 + 缓存一起改；真实邮件后台把 \Flagged 同步到
+    /// 服务器（TASK-022，开 → 加 \Flagged，关 → 去掉），失败回滚本地
+    /// + 轻提示。演示/示例邮件不同步。
     func toggleStar(_ message: MailMessage) {
         guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
         messages[index].isStarred.toggle()
+        let starred = messages[index].isStarred
         if let row = fetchCachedMessage(id: message.id) {
-            row.isStarred = messages[index].isStarred
+            row.isStarred = starred
             try? context.save()
+        }
+        guard let uid = message.imapUID,
+              let provider = realProviders[message.accountId],
+              !demoMode else { return }
+        Task {
+            do {
+                try await provider.setFlags(
+                    uid: uid, flags: [.flagged], operation: starred ? .add : .remove
+                )
+            } catch {
+                // 失败回滚：本地改回原值 + 缓存改回 + 轻提示。
+                if let i = messages.firstIndex(where: { $0.id == message.id }) {
+                    messages[i].isStarred = !starred
+                }
+                if let row = fetchCachedMessage(id: message.id) {
+                    row.isStarred = !starred
+                    try? context.save()
+                }
+                showFlagError(starred ? "星标同步失败，已取消星标" : "取消星标失败，已恢复星标")
+            }
+        }
+    }
+
+    /// 已读/星标同步失败的轻提示，5 秒后自动消失（与 deleteError 同一套做法）。
+    private func showFlagError(_ text: String) {
+        flagError = text
+        let shown = flagError
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            if flagError == shown { flagError = nil }
         }
     }
 

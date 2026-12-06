@@ -151,8 +151,7 @@ actor SwiftMailProvider: MailProvider {
     /// 文件夹名按上面的角色映射取（QQ / Gmail / 163 各自的文件夹名），
     /// 映射不到时退到 SwiftMail 内置的 moveToTrash（SPECIAL-USE \Trash，兜底 "Trash"）。
     /// 服务器不支持 MOVE 时 SwiftMail 自动退到 COPY + 删原信 + EXPUNGE。
-    func moveToTrash(uid: UInt32) async throws {
-        guard let settings = Self.serverSettings(for: account.type) else {
+    func moveToTrash(uid: UInt32) async throws {        guard let settings = Self.serverSettings(for: account.type) else {
             throw RealMailError.unsupportedAccountType
         }
         let server = IMAPServer(host: settings.host, port: settings.port)
@@ -193,6 +192,28 @@ actor SwiftMailProvider: MailProvider {
                 throw RealMailError.noArchiveFolder
             }
             try await server.move(messages: UIDSet(UID(uid)), to: archive)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    /// 已读 / 星标同步到服务器（TASK-022）：给一封邮件加 / 去 flag。
+    /// SwiftMail 1.18.0（钉住的提交 3b09f6e）实测 API：
+    /// `server.store(flags:on:operation:)`，operation 是
+    /// `StoreData.StoreType`（.add / .remove / .replace），
+    /// flag 是 `Flag`（.seen / .flagged 等）。先 selectMailbox("INBOX")，
+    /// 与 moveToTrash 同一套路。
+    func setFlags(uid: UInt32, flags: [Flag], operation: StoreData.StoreType) async throws {
+        guard let settings = Self.serverSettings(for: account.type) else {
+            throw RealMailError.unsupportedAccountType
+        }
+        let server = IMAPServer(host: settings.host, port: settings.port)
+        do {
+            try await server.connect()
+            defer { Task { try? await server.logout() } }
+            try await login(server: server)
+            _ = try await server.selectMailbox("INBOX")
+            try await server.store(flags: flags, on: UIDSet(UID(uid)), operation: operation)
         } catch {
             throw Self.mapError(error)
         }

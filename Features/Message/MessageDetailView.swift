@@ -120,7 +120,8 @@ struct MessageDetailView: View {
         .background(ThemeBackgroundSpots())
         .toolbarVisibility(.hidden, for: .navigationBar)
         .task {
-            // 打开即标已读（TASK-022 的分支也补了这一行，主线之前没做）。
+            // 打开详情即标已读（TASK-008 第 7 条、TASK-022 第 4 条）：
+            // 走 MailStore.markRead 同一条路，真实邮件后台同步 \Seen 到服务器。
             store.markRead(message)
             detail = await store.fetchMessageDetail(id: message.id)
         }
