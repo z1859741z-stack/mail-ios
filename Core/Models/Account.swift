@@ -7,6 +7,7 @@ struct Account: Identifiable {
         case qq
         case gmail
         case outlook
+        case netease
 
         /// 列表圆点颜色：按类型固定，不存库。
         var color: Color {
@@ -14,6 +15,7 @@ struct Account: Identifiable {
             case .qq: return .red
             case .gmail: return .blue
             case .outlook: return .orange
+            case .netease: return .green
             }
         }
 
@@ -22,6 +24,7 @@ struct Account: Identifiable {
             case .qq: return "QQ 邮箱"
             case .gmail: return "Gmail"
             case .outlook: return "Outlook"
+            case .netease: return "网易邮箱"
             }
         }
     }

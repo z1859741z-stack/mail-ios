@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 添加账号：QQ / Gmail 输邮箱 + 授权码/应用专用密码，保存前先连 IMAP 验证；
+/// 添加账号：QQ / Gmail / 163 输邮箱 + 授权码/应用专用密码，保存前先连 IMAP 验证；
 /// Outlook 输邮箱后点 Microsoft 登录（OAuth2），token 只写 Keychain。
 /// 界面上不回显凭据、不记日志。
 struct AddAccountView: View {
@@ -25,6 +25,9 @@ struct AddAccountView: View {
             || lower.hasSuffix("@live.com") || lower.hasSuffix("@msn.com") {
             return .outlook
         }
+        if lower.hasSuffix("@163.com") || lower.hasSuffix("@126.com") || lower.hasSuffix("@yeah.net") {
+            return .netease
+        }
         return nil
     }
 
@@ -48,6 +51,8 @@ struct AddAccountView: View {
                 } footer: {
                     if detectedType == .outlook {
                         Text("Outlook 用 Microsoft 账号登录（OAuth2）：点下面按钮后在微软登录页授权，不用输密码。token 只保存在本机钥匙串。")
+                    } else if detectedType == .netease {
+                        Text("网易邮箱用授权码（不是邮箱密码）：先在 163 邮箱网页端「设置 → POP3/SMTP/IMAP」里开启 IMAP 服务并生成授权码。凭据只保存在本机钥匙串。")
                     } else {
                         Text("QQ 邮箱用授权码（先在 QQ 邮箱设置里开启 IMAP 并生成授权码）；Gmail 用应用专用密码（不是谷歌账号密码）。凭据只保存在本机钥匙串。")
                     }
@@ -63,7 +68,7 @@ struct AddAccountView: View {
                     }
                 } else if !emailAddress.isEmpty {
                     Section {
-                        Label("只支持 QQ 邮箱、Gmail 和 Outlook", systemImage: "exclamationmark.circle")
+                        Label("只支持 QQ 邮箱、Gmail、Outlook 和网易邮箱（163 / 126 / yeah.net）", systemImage: "exclamationmark.circle")
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -105,6 +110,7 @@ struct AddAccountView: View {
         case .qq: return "imap.qq.com:993"
         case .gmail: return "imap.gmail.com:993"
         case .outlook: return "outlook.office365.com"
+        case .netease: return "imap.163.com:993"
         }
     }
 

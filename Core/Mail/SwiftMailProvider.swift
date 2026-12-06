@@ -3,9 +3,10 @@ import Foundation
 import SwiftMail
 
 /// 真实 IMAP 收信（SwiftMail 1.18.0，Hark 2026-12-06 定）。
-/// QQ / Gmail 走 993 隐式 TLS + 密码登录；Outlook 走 993 + OAuth2 XOAUTH2，
-/// token 过期自动刷新（OutlookTokenStore）。凭据每次现取现用，只进 Keychain，
-/// 不写日志、不进缓存。
+/// QQ / Gmail / 163 走 993 隐式 TLS + 密码登录；Outlook 走 993 + OAuth2 XOAUTH2，
+/// token 过期自动刷新（OutlookTokenStore）。163 登录后发 IMAP ID 命令
+/// （网易要求，否则 SELECT 报 Unsafe Login，见 applyNetEaseIdentification）。
+/// 凭据每次现取现用，只进 Keychain，不写日志、不进缓存。
 actor SwiftMailProvider: MailProvider {
     enum RealMailError: Error {
         case noCredential
@@ -32,11 +33,12 @@ actor SwiftMailProvider: MailProvider {
         case .qq: return ("imap.qq.com", 993)
         case .gmail: return ("imap.gmail.com", 993)
         case .outlook: return ("outlook.office365.com", 993)
+        case .netease: return ("imap.163.com", 993)
         }
     }
 
     /// 保存账号前只验证一次：连通 + 登录 + 能进 INBOX。不保存任何东西。
-    /// 只给密码登录的 QQ / Gmail 用；Outlook 走下面的 verifyOutlook。
+    /// 只给密码登录的 QQ / Gmail / 163 用；Outlook 走下面的 verifyOutlook。
     static func verify(emailAddress: String, type: Account.AccountType, password: String) async throws {
         guard type != .outlook, let settings = serverSettings(for: type) else {
             throw RealMailError.unsupportedAccountType
@@ -45,6 +47,9 @@ actor SwiftMailProvider: MailProvider {
         do {
             try await server.connect()
             defer { Task { try? await server.logout() } }
+            if type == .netease {
+                Self.applyNetEaseIdentification(to: server)
+            }
             try await server.login(username: emailAddress, password: password)
             _ = try await server.selectMailbox("INBOX")
         } catch {
@@ -66,10 +71,13 @@ actor SwiftMailProvider: MailProvider {
         }
     }
 
-    /// 按账号类型登录：QQ / Gmail 用密码；Outlook 用 XOAUTH2，
+    /// 按账号类型登录：QQ / Gmail / 163 用密码；Outlook 用 XOAUTH2，
     /// token 现取现刷，认证成功后换成动态取 token 的提供方，
     /// 这样 SwiftMail 内部重连时拿到的永远是有效 token。
     private func login(server: IMAPServer) async throws {
+        if account.type == .netease {
+            Self.applyNetEaseIdentification(to: server)
+        }
         switch account.type {
         case .outlook:
             let token = try await OutlookTokenStore.shared.validAccessToken(accountId: account.id)
@@ -79,11 +87,52 @@ actor SwiftMailProvider: MailProvider {
             await server.setXOAUTH2AccessTokenProvider(email: email) {
                 try await OutlookTokenStore.shared.validAccessToken(accountId: accountId)
             }
-        case .qq, .gmail:
+        case .qq, .gmail, .netease:
             guard let password = try? KeychainStore.fetch(accountId: account.id, kind: .password) else {
                 throw RealMailError.noCredential
             }
             try await server.login(username: account.emailAddress, password: password)
+        }
+    }
+
+    /// 163（网易）要求登录后发 IMAP `ID` 命令（RFC 2971，带 name/version/vendor），
+    /// 否则 SELECT 报 Unsafe Login。SwiftMail 1.18.0 原生支持，不用 fork 库：
+    /// `IMAPServer.setClientIdentification` 会把身份存在连接上，认证成功后
+    /// 自动在每条连接（主连接、IDLE、内部重连）上补发 ID；服务器没通告 ID
+    /// 能力时不会发，拒绝 ID（NO/BAD）也不会让认证失败。
+    /// 只对网易账号设置，其他家不动。support-email 没加：项目没有客服邮箱，
+    /// 见任务汇报问 Hark。
+    static func applyNetEaseIdentification(to server: IMAPServer) {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+        server.setClientIdentification(Identification(
+            name: "MailApp",
+            version: version,
+            vendor: "MailApp"
+        ))
+    }
+
+    /// 列出服务器文件夹并按角色映射（TASK-013，供归档/已发送同步等后续任务用）。
+    /// SPECIAL-USE 属性优先，中文名兜底（见 MailboxFolders）。
+    /// 注意：App 目前只读 INBOX，这里暂无调用方。
+    func fetchFolderNames() async throws -> [MailboxRole: String] {
+        guard let settings = Self.serverSettings(for: account.type) else {
+            throw RealMailError.unsupportedAccountType
+        }
+        let server = IMAPServer(host: settings.host, port: settings.port)
+        do {
+            try await server.connect()
+            defer { Task { try? await server.logout() } }
+            try await login(server: server)
+            _ = try await server.listSpecialUseMailboxes()
+            var result: [MailboxRole: String] = [:]
+            for mailbox in server.mailboxes {
+                if let role = MailboxFolders.role(for: mailbox), result[role] == nil {
+                    result[role] = mailbox.name
+                }
+            }
+            return result
+        } catch {
+            throw Self.mapError(error)
         }
     }
 
