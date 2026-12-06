@@ -18,7 +18,7 @@ status: review
 - `Core/UI/AdaptiveGlass.swift`：删掉 `#available(iOS 26, *)` 分支和 18–25 回退，直接 `.glassEffect` / `.buttonStyle(.glass)`（补了 `@ViewBuilder`，否则两分支 `some View` 类型不一致编不过）。
 - `Features/Inbox/InboxTabBar.swift`：删除（自绘底栏 + 旧 `InboxTab` 枚举）。
 - `Features/Inbox/InboxView.swift`：底栏换成 iOS 26 原生 `TabView`（收件箱/稍后/星标/已处理/搜索，`.tabBarMinimizeBehavior(.onScrollDown)`，收件箱 `.badge(未读数)`）；每个 Tab 各自一个 `NavigationStack`；第 4 个 Tab 由「全部邮件」改为「已处理」（本轮内存记 `doneIds`，IMAP 归档是 TASK-008 的范围）；去掉了给自绘底栏留的底部 84pt 占位。
-- `tasks/TASK-019.md`：顺手起草（v3 小组件，status: todo）。
+- `tasks/TASK-019.md`：原先顺手起草的是 v3 小组件；rebase 时 Hark 已在 main 上把 TASK-019 定为开屏动画（ee9c033），取了他的版本，本 PR 不再起草新任务，小组件以后再单独立任务。
 
 注意一个 API 坑：光写 `Tab(role: .search)` 时它的 TabValue 是 Never，和带 value 的 Tab 混用编不过（`buildExpression requires MainTab and Never be equivalent`）；改成 `Tab(value: .search, role: .search)` 才通过，role 仍让系统渲染成右侧圆形玻璃按钮。
 
