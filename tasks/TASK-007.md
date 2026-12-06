@@ -2,7 +2,7 @@ status: todo
 
 # TASK-007 收件箱改成伊森喜欢的款式（参考图 docs/design/ref-inbox.jpeg）
 
-> 总规范见 docs/design/SPEC.md（页面、数据模型、Tab 含义、稍后/完成/星标状态变化），冲突以 SPEC 为准。
+> 总规范见 docs/design/SPEC.md（页面【01:23 新增硬性要求：底部导航液态玻璃+下滑缩小，见 SPEC 最后一节，本 PR 一起做】、数据模型、Tab 含义、稍后/完成/星标状态变化），冲突以 SPEC 为准。
 
 伊森 2026-12-07 指定：「我就喜欢这种款式」「照着模仿，做出自己的风格」——学它的布局和细节，不照抄文字和图标。先看参考图再动手。顺手确认 v1 真机发现的黑边已修（project.yml 已加 UILaunchScreen，Hark 改的）。
 
