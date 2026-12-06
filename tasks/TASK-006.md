@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-006 v2 Outlook 接入：OAuth2（XOAUTH2）
 
