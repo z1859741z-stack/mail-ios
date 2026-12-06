@@ -128,6 +128,7 @@ enum OutlookOAuth {
             guard session.start() else {
                 activeSession = nil
                 continuation.resume(throwing: OutlookOAuthError.invalidResponse)
+                return
             }
         }
         let items = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
