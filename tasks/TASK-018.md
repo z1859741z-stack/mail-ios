@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-018 v3 后台刷新：定期同步收件箱
 
