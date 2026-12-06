@@ -147,9 +147,11 @@ struct InboxView: View {
             await store.fetchInbox()
         }
         // 回前台时检查到点的稍后（TASK-025）：不用等下次同步。
+        // 回前台刷新（TASK-016）：60 秒内刚同步过就跳过，见 refreshIfNeeded。
         .onChange(of: scenePhase) { _, newValue in
             if newValue == .active {
                 store.returnDueMessages()
+                store.refreshIfNeeded()
             }
         }
     }
@@ -209,6 +211,9 @@ struct InboxView: View {
                 ForEach(Array(subscriptionMessages.enumerated()), id: \.element.id) { index, message in
                     messageRow(message, index: index)
                 }
+            }
+            if store.canLoadMore {
+                loadMoreRow
             }
             if accountMessages.isEmpty {
                 EmptyStateView(
@@ -289,6 +294,23 @@ struct InboxView: View {
                 await store.fetchInbox()
                 isRefreshing = false
             }
+        }
+    }
+
+    /// 滚到底加载下一页（TASK-016）：ProgressView 滚进视野就触发，
+    /// loadMore 里有 1 秒防抖，不会一次拉多页。
+    private var loadMoreRow: some View {
+        HStack {
+            Spacer()
+            ProgressView()
+            Spacer()
+        }
+        .padding(.vertical, 12)
+        .listRowInsets(EdgeInsets())
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+        .task {
+            await store.loadMore()
         }
     }
 

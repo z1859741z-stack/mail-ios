@@ -44,6 +44,19 @@ final class MailStore {
     /// 最近一次同步的中文错误；nil 表示没错。
     var lastSyncError: String?
     var isLoading = false
+    /// 分页（TASK-016）：每页 30 封；loadedPages 是已从服务器取过的页数。
+    static let inboxPageSize = 30
+    /// 上一页是不是满页（满页才可能还有下一页）。
+    private(set) var hasMorePages = false
+    private(set) var isLoadingMore = false
+    private var loadedPages = 0
+    /// 上次同步完成的时间：回前台 60 秒内不重复拉。
+    private var lastSyncAt: Date?
+    /// 上次翻页开始的时间：1 秒内重复触发只算一次。
+    private var lastLoadMoreAt: Date?
+    /// 指数退避重试（TASK-016）：连续网络失败次数 + 待重试任务。
+    private var syncRetryCount = 0
+    private var syncRetryTask: Task<Void, Never>?
 
     init(container: ModelContainer) {
         self.container = container
@@ -364,9 +377,63 @@ final class MailStore {
         sentMessages = (try? context.fetch(descriptor)) ?? []
     }
 
-    // MARK: - 收件箱
+    // MARK: - 收件箱（TASK-016：缓存先行 + 分页 + 指数退避重试）
 
+    /// 同步第 0 页：先显示缓存（冷启动秒开），再后台同步服务器。
+    /// 手动触发的同步（启动、下拉刷新、回前台）都走这里：取消待重试、
+    /// 重试计数归零。
     func fetchInbox() async {
+        syncRetryTask?.cancel()
+        syncRetryTask = nil
+        syncRetryCount = 0
+        await syncInbox()
+    }
+
+    /// 回前台刷新（TASK-016）：正在同步、或 60 秒内刚同步过就跳过，
+    /// 免得启动时的 .task 同步和 scenePhase .active 各拉一次。
+    func refreshIfNeeded() {
+        guard !isLoading, !isLoadingMore else { return }
+        if let last = lastSyncAt, Date().timeIntervalSince(last) < 60 { return }
+        Task { await fetchInbox() }
+    }
+
+    /// 加载下一页（TASK-016）：滚到底时调。1 秒内重复触发只算一次，
+    /// 免得列表重绘时 .task 反复跑把所有页都拉下来。
+    func loadMore() async {
+        guard canLoadMore else { return }
+        if let last = lastLoadMoreAt, Date().timeIntervalSince(last) < 1 { return }
+        lastLoadMoreAt = Date()
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        let page = await fetchPageFromServer(page: loadedPages)
+        let fresh = page.messages.filter { $0.id != pendingDeletion?.id }
+        if fresh.isEmpty {
+            hasMorePages = false
+            if let error = page.errors.first { lastSyncError = error }
+            return
+        }
+        let existing = Set(messages.map(\.id))
+        let new = fresh.filter { !existing.contains($0.id) }
+        guard !new.isEmpty else {
+            hasMorePages = false
+            return
+        }
+        messages.append(contentsOf: new)
+        messages.sort { $0.date > $1.date }
+        cache(messages: new)
+        applyCachedSnooze(to: &messages)
+        loadedPages += 1
+        hasMorePages = page.perAccountCounts.contains { $0 >= Self.inboxPageSize }
+        if let error = page.errors.first { lastSyncError = error }
+    }
+
+    /// 还能不能往下翻：非演示、有真实账号、上一页是满页、且没在加载。
+    var canLoadMore: Bool {
+        !demoMode && !accounts.isEmpty && hasMorePages && !isLoadingMore && !isLoading
+    }
+
+    /// 同步第 0 页的实际工作（重试走这里，不重置重试计数）。
+    private func syncInbox() async {
         isLoading = true
         defer { isLoading = false }
         if demoMode {
@@ -377,6 +444,9 @@ final class MailStore {
             applyCachedSnooze(to: &messages)
             returnDueMessages()
             lastSyncError = nil
+            loadedPages = 0
+            hasMorePages = false
+            lastSyncAt = Date()
             return
         }
         guard !accounts.isEmpty else {
@@ -385,16 +455,75 @@ final class MailStore {
             applyCachedSnooze(to: &messages)
             returnDueMessages()
             lastSyncError = nil
+            loadedPages = 0
+            hasMorePages = false
+            lastSyncAt = Date()
             return
         }
+        // 1. 先显示缓存：冷启动不等网络。
+        if messages.isEmpty {
+            let cached = allCachedMessages()
+            if !cached.isEmpty {
+                messages = cached
+                applyCachedSnooze(to: &messages)
+                returnDueMessages()
+            }
+        }
+        // 2. 后台同步第 0 页；失败的账号用缓存顶着（fetchPageFromServer 里做）。
+        let page = await fetchPageFromServer(page: 0)
+        lastSyncAt = Date()
+        if page.messages.isEmpty && !page.errors.isEmpty {
+            // 全挂了且没东西可看：只在网络错时指数退避重试（最多 3 次）；
+            // 登录错不重试（重试也登不上）。
+            lastSyncError = page.errors.joined(separator: "；")
+            if page.allFailedWithNetworkError { scheduleSyncRetry() }
+            return
+        }
+        syncRetryCount = 0
+        // 3. 合并：服务器为准；5 秒撤销窗口内的待删邮件不 resurrect
+        //（本地待提交操作优先，见 ARCHITECTURE「冲突规则」）。
+        var merged = page.messages.filter { $0.id != pendingDeletion?.id }
+        merged.sort { $0.date > $1.date }
+        messages = merged
+        cache(messages: merged)
+        applyCachedSnooze(to: &messages)
+        returnDueMessages()
+        lastSyncError = page.errors.isEmpty ? nil : page.errors.joined(separator: "；")
+        loadedPages = 1
+        hasMorePages = page.perAccountCounts.contains { $0 >= Self.inboxPageSize }
+        if page.allFailedWithNetworkError { scheduleSyncRetry() }
+    }
+
+    /// 指数退避重试（TASK-016）：只对网络错、最多 3 次（2 / 4 / 8 秒）。
+    /// 重试走 syncInbox（不重置计数）；用户手动刷新（fetchInbox）取消待重试。
+    private func scheduleSyncRetry() {
+        guard syncRetryCount < 3 else { return }
+        syncRetryCount += 1
+        let delaySeconds = 1 << syncRetryCount
+        syncRetryTask = Task {
+            try? await Task.sleep(nanoseconds: UInt64(delaySeconds * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            await syncInbox()
+        }
+    }
+
+    /// 从服务器取一页（多账号并行）。某账号失败时第 0 页用它的缓存顶着
+    ///（老行为）；翻页失败不顶缓存（缓存不分页），只报错误。
+    private func fetchPageFromServer(page: Int) async -> PageFetchResult {
         var all: [MailMessage] = []
         var errors: [String] = []
+        var counts: [Int] = []
+        var networkFailures = 0
+        var attempted = 0
         await withTaskGroup(of: (UUID, Result<[MailMessage], Error>).self) { group in
             for account in accounts {
                 guard let provider = realProviders[account.id] else { continue }
+                attempted += 1
                 group.addTask {
                     do {
-                        return (account.id, .success(try await provider.fetchInbox()))
+                        return (account.id, .success(try await provider.fetchInboxPage(
+                            page: page, pageSize: Self.inboxPageSize
+                        )))
                     } catch {
                         return (account.id, .failure(error))
                     }
@@ -404,17 +533,27 @@ final class MailStore {
                 switch result {
                 case .success(let list):
                     all.append(contentsOf: list)
-                    cache(messages: list)
+                    counts.append(list.count)
                 case .failure(let error):
                     errors.append(Self.chineseError(error))
-                    all.append(contentsOf: cachedMessages(accountId: accountId))
+                    counts.append(0)
+                    if let real = error as? SwiftMailProvider.RealMailError,
+                       case .networkFailed = real {
+                        networkFailures += 1
+                    }
+                    if page == 0 {
+                        all.append(contentsOf: cachedMessages(accountId: accountId))
+                    }
                 }
             }
         }
-        messages = all.sorted { $0.date > $1.date }
-        applyCachedSnooze(to: &messages)
-        returnDueMessages()
-        lastSyncError = errors.isEmpty ? nil : errors.joined(separator: "；")
+        return PageFetchResult(
+            messages: all,
+            errors: errors,
+            perAccountCounts: counts,
+            allFailedWithNetworkError: attempted > 0
+                && errors.count == attempted && networkFailures == attempted
+        )
     }
 
     // MARK: - 正文
@@ -436,7 +575,13 @@ final class MailStore {
                 } else {
                     text = try await provider.fetchBody(id: id)
                 }
-                updateBody(id: id, body: text)
+                // 摘要生成放后台（TASK-016）：HTML 解析已在协议层 actor
+                // 里做完，这里只剩 100 字截取，放 detached 任务里，
+                // 不占主线程。
+                let snippet = await Task.detached(priority: .userInitiated) {
+                    Self.snippet(from: text)
+                }.value
+                updateBody(id: id, body: text, snippet: snippet)
                 return text
             } catch {
                 lastSyncError = Self.chineseError(error)
@@ -477,9 +622,8 @@ final class MailStore {
         }
     }
 
-    private func updateBody(id: UUID, body: String) {
+    private func updateBody(id: UUID, body: String, snippet: String) {
         guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
-        let snippet = String(body.replacingOccurrences(of: "\n", with: " ").prefix(100))
         messages[index] = MailMessage(
             id: messages[index].id, accountId: messages[index].accountId,
             senderName: messages[index].senderName, senderAddress: messages[index].senderAddress,
@@ -496,9 +640,23 @@ final class MailStore {
         }
     }
 
+    /// 纯文本 → 列表摘要（前 100 字）：nonisolated，后台可调（TASK-016）。
+    nonisolated static func snippet(from body: String) -> String {
+        String(body.replacingOccurrences(of: "\n", with: " ").prefix(100))
+    }
+
     private func cachedMessages(accountId: UUID) -> [MailMessage] {
         let descriptor = FetchDescriptor<CachedMessage>(
             predicate: #Predicate { $0.accountId == accountId },
+            sortBy: [SortDescriptor(\.date, order: .reverse)]
+        )
+        let rows = (try? context.fetch(descriptor)) ?? []
+        return rows.map { $0.asMailMessage }
+    }
+
+    /// 全部账号的缓存（日期倒序）：冷启动先显示用（TASK-016）。
+    private func allCachedMessages() -> [MailMessage] {
+        let descriptor = FetchDescriptor<CachedMessage>(
             sortBy: [SortDescriptor(\.date, order: .reverse)]
         )
         let rows = (try? context.fetch(descriptor)) ?? []
@@ -537,4 +695,13 @@ final class MailStore {
         }
         return "同步失败：\(error.localizedDescription)"
     }
+}
+
+/// 一页同步的结果（TASK-016）：各账号取到的邮件、各账号取到的
+/// 封数（满页 = 可能还有下一页）、中文错误、是否全是网络错。
+private struct PageFetchResult {
+    var messages: [MailMessage]
+    var errors: [String]
+    var perAccountCounts: [Int]
+    var allFailedWithNetworkError: Bool
 }

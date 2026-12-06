@@ -171,7 +171,19 @@ actor SwiftMailProvider: MailProvider {
         }
     }
 
+    /// 收件箱第 0 页（老接口，调下面的分页实现）。
     func fetchInbox() async throws -> [MailMessage] {
+        try await fetchInboxPage(page: 0, pageSize: 30)
+    }
+
+    /// 按页取收件箱元数据（TASK-016）：每页 pageSize 封，只取信头。
+    /// 用序列号范围取第 page 页（最新一页是 page 0），取数选项用
+    /// `.slim`（信封 + 日期 + 标记 + 大小，不取 BODYSTRUCTURE 和
+    /// 全文头——SwiftMail 文档：比 `.default` 轻约 25 倍；正文、
+    /// 附件进详情才按 UID 取，不在这里下载）。
+    /// 序列号在删信/移信时会变，分页只保证“当时那一页”的内容，
+    /// 跨页去重由调用方按 id 做。
+    func fetchInboxPage(page: Int, pageSize: Int) async throws -> [MailMessage] {
         guard let settings = Self.serverSettings(for: account.type) else {
             throw RealMailError.unsupportedAccountType
         }
@@ -181,11 +193,16 @@ actor SwiftMailProvider: MailProvider {
             defer { Task { try? await server.logout() } }
             try await login(server: server)
             let selection = try await server.selectMailbox("INBOX")
-            guard selection.messageCount > 0, let set = selection.latest(50) else {
-                return []
-            }
+            guard selection.messageCount > 0 else { return [] }
+            let end = selection.messageCount - page * pageSize
+            guard end >= 1 else { return [] }
+            let start = max(1, end - pageSize + 1)
+            let range = SequenceNumber(UInt32(start))...SequenceNumber(UInt32(end))
+            let infos = try await server.fetchMessageInfos(
+                sequenceRange: range, options: .slim
+            )
             var result: [MailMessage] = []
-            for try await info in server.fetchMessageInfos(using: set) {
+            for info in infos {
                 let message = Self.mailMessage(from: info, accountId: account.id)
                 infosById[message.id] = info
                 if let uid = info.uid {
