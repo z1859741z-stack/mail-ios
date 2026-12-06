@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-003 v1 真 IMAP 收信：QQ + Gmail，凭据存 Keychain
 
