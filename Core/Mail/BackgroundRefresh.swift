@@ -17,7 +17,11 @@ private let maxNotificationsPerRefresh = 5
 /// 通知只含发件人 + 主题，不含正文内容；点通知进对应邮件详情。
 @MainActor
 final class BackgroundRefreshManager: NSObject, UNUserNotificationCenterDelegate {
-    static let shared = BackgroundRefreshManager()
+    /// 单例本身只是个引用（nonisolated），方法调用都在 @MainActor 里；
+    /// 这样非隔离的 register（启动时同步调）也能拿到它。
+    nonisolated static let shared = BackgroundRefreshManager()
+
+    nonisolated override init() { super.init() }
 
     /// 后台刷新开关（默认开）：关了就不注册/调度任务。
     static var isEnabled: Bool {
