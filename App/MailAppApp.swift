@@ -22,13 +22,25 @@ struct MailAppApp: App {
     }
 }
 
-/// 根视图：收件箱就是首页（TASK-007 起不用系统 TabView，
-/// 底部是收件箱自己的悬浮胶囊 Tab；设置在顶栏头像里，
-/// 已发送在设置页里）。
+/// 根视图：收件箱就是首页（底部是 iOS 26 原生 TabView，TASK-015；
+/// 设置在顶栏头像里，已发送在设置页里）。
+///
+/// TASK-019：开屏覆盖层叠在收件箱之上，覆盖层退场时首页分层入场
+/// （问候区 0.06 秒、邮件行按序 0.03 秒）；底部 Tab 是系统原生
+/// TabView（TASK-015），不加任何入场动画（REGRESSIONS R4）。
+/// 只在冷启动播一次：`coverPresented` 是本视图的 @State，进程内只建
+/// 一次，从后台回来不重建、不重播；演示模式（TASK-017）下同样生效。
 struct RootView: View {
     let store: MailStore
 
+    /// true = 开屏覆盖层仍显示；退场时被 `LaunchCoverView` 翻成 false。
+    @State private var coverPresented = true
+
     var body: some View {
-        InboxView(store: store)
+        ZStack {
+            InboxView(store: store, entranceAppeared: !coverPresented)
+            // 覆盖层保留在层级里淡出，不要用 `if` 移除，否则退场动画会被裁掉。
+            LaunchCoverView(isPresented: $coverPresented)
+        }
     }
 }
