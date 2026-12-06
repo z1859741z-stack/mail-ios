@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-012 写信页和设置页按 SPEC 打磨
 
