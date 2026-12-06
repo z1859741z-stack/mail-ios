@@ -139,6 +139,16 @@ final class MailStore {
         messages.removeAll { $0.accountId == account.id }
     }
 
+    /// 标已读：内存 + 缓存一起改。
+    func markRead(_ message: MailMessage) {
+        guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+        messages[index].isRead = true
+        if let row = fetchCachedMessage(id: message.id) {
+            row.isRead = true
+            try? context.save()
+        }
+    }
+
     // MARK: - 发信
 
     /// 发一封邮件。返回 nil 表示成功，否则是中文错误。
