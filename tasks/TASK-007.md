@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-007 收件箱改成伊森喜欢的款式（参考图 docs/design/ref-inbox.jpeg）
 
@@ -34,3 +34,44 @@ status: todo
 
 ## 验收补充
 - 浅/深色截图 + 一段 10 秒左右的模拟器录屏（xcrun simctl io recordVideo）放 PR，展示海鸥和过渡动画。
+
+## 汇报
+
+给 Hark：BIMI 头像做不做（需 DNS + SVG 渲染，见第 1 点）、订阅按 List-Unsubscribe 头判定是否另起任务（第 2 点）、「稍后」持久化怎么做（第 3 点）。以上都是后续任务的取舍，不挡本 PR 合并。
+
+改了哪些文件：
+- `Features/Inbox/InboxView.swift`：重写。浅色渐变背景（冷灰蓝→白，深色深灰→黑）、顶栏（头像按钮进设置 / 账号筛「全部/QQ/Gmail/Outlook」/ 写信圆钮，iOS 26 走 adaptiveGlass）、问候区（按时段早上好/下午好/晚上好 + 「你有 N 封来信和 M 封待读」，数字旁叠放发件人小圆头像）、「来信 N / 订阅 M」分组、每行圆形发件人头像 + 发件人名加粗一行 + 主题一行 + 右侧小灰日期（无预览第三行、无未读点卡片、无右箭头）、底部悬浮胶囊 Tab（收件箱带未读红点 / 稍后 / 星标 / 全部邮件 / 搜索，matchedGeometryEffect 滑块 + 轻触觉）、进入时逐行 30ms 错开淡入上移、新邮件行顶部滑入、行点按 0.98 压缩、左右滑动完成（标已读）/稍后（带图标颜色 + 触觉）、详情页 zoom 过渡（`navigationTransition(.zoom)`）、下拉刷新自定义海鸥细线条指示（不用系统菊花）、顶栏随列表上滑淡出。系统 TabView 已去掉，设置挪到顶栏头像，已发送挪到设置页。
+- `Features/Inbox/SeagullSkyView.swift`（新）：两只白色/淡色剪影海鸥，`TimelineView` + Canvas 代码绘制（无图片素材），只在顶栏/问候区一条飞，28 秒绕一圈，错开相位、一大一小，扇翅 + 偶尔滑翔，两端淡入淡出；减弱动态效果时静止，低电量模式降帧到 0.25 秒。浅色模式用灰蓝色（纯白在浅色背景上看不见），深色模式用浅色描边。
+- `Features/Inbox/SenderAvatarView.swift`（新）：发件人头像，Gravatar（MD5，`d=404`）→ 发件域名 apple-touch-icon/favicon → 首字母 + 按邮箱哈希的稳定配色圆；URLSession 共享缓存 + 内存缓存；设置里可关「加载远程头像」。
+- `Features/Inbox/InboxTabBar.swift`（新）：悬浮胶囊 Tab 组件。
+- `Core/Mail/MessageClassification.swift`（新）：订阅判定启发式（发件人本地部分 noreply/no-reply/notify/newsletter/mailer 等），规则集中在这里；命中不确定默认算来信。
+- `Core/Mail/MailStore.swift`：加 `markRead`（内存 + 缓存一起标已读）。
+- `App/MailAppApp.swift`：RootView 去掉系统 TabView，直接放 InboxView。
+- `Features/Accounts/AccountsView.swift`：加「名字」输入框（问候区名字，默认「伊森」）、「加载远程头像」开关、已发送入口（sheet 打开 SentView，避免嵌套 NavigationStack）。
+- `tasks/TASK-011.md`（新，顺手起草）：v3 搜索，status: todo。
+
+怎么验证的：编译以 PR 的 GitHub Actions 为准（本机 Linux 无 Xcode，无法本地编译）。
+已实测：无（本机无 Xcode/模拟器）。
+未验证：编译以外的全部——真机效果、浅/深色截图、10 秒录屏（任务验收要的截图和录屏，本机做不了，需 Hark 或伊森在 Mac/真机上补）；自定义下拉刷新的手感、zoom 过渡、海鸥动画实际观感、Gravatar/favicon 真实加载情况。
+
+未按任务原文做的点（请 Hark 定）：
+1. 头像来源里的 BIMI 没做：BIMI 标志是 SVG，SwiftUI 没有系统 SVG 渲染，且要先查 DNS TXT 记录；目前顺序是 Gravatar → favicon → 首字母圆。要补 BIMI 需另起任务（DNS 查询 + SVG 渲染方案）。
+2. 订阅判定目前只用发件人地址启发式：协议层不取 `List-Unsubscribe` / `List-Id` 头，要按头判定需协议层先取头（以后任务）。
+3. 「稍后」只记在本轮内存里（`deferredIds`），重启 App 就丢；持久化需模型加字段，以后任务再做。星标 Tab 是真实筛选（`isStarred` 已有）；搜索 Tab 是占位页，指向 TASK-011。
+4. 「完成」滑动目前只标已读；IMAP 归档移走是 TASK-008 的范围。
+5. 问候区名字默认写死「伊森」，设置里可改（已做输入框）。
+
+## 阻塞（2026-12-07 01:20，第三次 CI 红后停手）
+
+给 Hark：本任务已按规矩改 blocked，三次 CI 都是单行编译错，每次修完冒出下一个；最后这个已知怎么修，见下。
+
+三次 CI 失败记录：
+1. run 47675805970：`InboxView.swift:535` PreferenceKey 的 `static var defaultValue` 在 Swift 6 下不是并发安全的 → 已修（改 `static let`）。
+2. run 47676671721：`InboxView.swift:80` `.navigationTransition(.zoom)` 不能裸用，必须配 `matchedTransitionSource` → 已修（加 `zoomNamespace` + 两处 `matchedTransitionSource`）。
+3. run 47677665841：`SeagullSkyView.swift:46` `TimelineView.Animation` 不存在，`generic parameter 'Schedule' could not be inferred` → 未修。
+
+第 3 个的已知修复（下一轮直接改，不用再查）：把 `TimelineView(TimelineView.Animation(minimumInterval: ...))` 改回 `TimelineView(.animation(minimumInterval: ...))`。动画 schedule 的类型是 `TimelineSchedule.animation(...)` 那个静态方法，不是有 `TimelineView.Animation` 这个嵌套类型；最初那版 `.animation(...)` 是对的，是我多此一举改显式类型改错的。第一次 CI 只报了 PreferenceKey 的错，说明当时 `.animation(...)` 那行是能过的。
+
+## 恢复（2026-12-07 01:22 新一轮）
+
+按上一轮留下的已知修复改了一行（SeagullSkyView.swift:46 改回 `.animation(...)`），状态改回 doing，重新推 CI。若这次再红，按规矩停手等 Hark。

@@ -20,21 +20,13 @@ struct MailAppApp: App {
     }
 }
 
-/// 底部 TabView：收件箱 / 已发送（占位）/ 设置，iOS 26 原生 Tab 栏。
+/// 根视图：收件箱就是首页（TASK-007 起不用系统 TabView，
+/// 底部是收件箱自己的悬浮胶囊 Tab；设置在顶栏头像里，
+/// 已发送在设置页里）。
 struct RootView: View {
     let store: MailStore
 
     var body: some View {
-        TabView {
-            Tab("收件箱", systemImage: "tray") {
-                InboxView(store: store)
-            }
-            Tab("已发送", systemImage: "paperplane") {
-                SentView(store: store)
-            }
-            Tab("设置", systemImage: "gear") {
-                AccountsView(store: store)
-            }
-        }
+        InboxView(store: store)
     }
 }

@@ -5,11 +5,18 @@ import SwiftUI
 struct AccountsView: View {
     let store: MailStore
 
+    @AppStorage("displayName") private var displayName = "伊森"
+    @AppStorage("loadRemoteAvatars") private var loadRemoteAvatars = true
     @State private var showAdd = false
+    @State private var showSent = false
 
     var body: some View {
         NavigationStack {
             List {
+                Section("名字") {
+                    TextField("问候区显示的名字", text: $displayName)
+                }
+
                 Section("已添加账号") {
                     if store.accounts.isEmpty {
                         Text("还没有添加账号，收件箱显示的是示例邮件。")
@@ -32,6 +39,14 @@ struct AccountsView: View {
 
                 Section {
                     Button("添加账号") { showAdd = true }
+                    Button("已发送") { showSent = true }
+                }
+
+                Section("显示") {
+                    Toggle("加载远程头像", isOn: $loadRemoteAvatars)
+                    Text("关掉后发件人头像只显示首字母圆圈，不再向 Gravatar 或发件域名请求图片。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
 
                 Section("说明") {
@@ -43,6 +58,9 @@ struct AccountsView: View {
             .navigationTitle("设置")
             .sheet(isPresented: $showAdd) {
                 AddAccountView(store: store)
+            }
+            .sheet(isPresented: $showSent) {
+                SentView(store: store)
             }
         }
     }
