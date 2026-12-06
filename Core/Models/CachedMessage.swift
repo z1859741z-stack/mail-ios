@@ -1,0 +1,45 @@
+import Foundation
+import SwiftData
+
+/// 邮件头/正文缓存：离线可看已收邮件。凭据绝不进这里。
+/// id 与 MailMessage.id 是同一份（账号 id + IMAP UID 的稳定哈希），
+/// 这样同一封邮件反复同步不会重复入库。
+@Model
+final class CachedMessage {
+    @Attribute(.unique) var id: UUID
+    var accountId: UUID
+    var senderName: String
+    var senderAddress: String
+    var subject: String
+    var snippet: String
+    var body: String
+    var date: Date
+    var isRead: Bool
+    var isStarred: Bool
+    /// IMAP UID（Int 存库，SwiftData 不支持 UInt32 属性）。
+    var imapUID: Int
+
+    init(message: MailMessage) {
+        self.id = message.id
+        self.accountId = message.accountId
+        self.senderName = message.senderName
+        self.senderAddress = message.senderAddress
+        self.subject = message.subject
+        self.snippet = message.snippet
+        self.body = message.body
+        self.date = message.date
+        self.isRead = message.isRead
+        self.isStarred = message.isStarred
+        self.imapUID = message.imapUID.map(Int.init) ?? 0
+    }
+
+    var asMailMessage: MailMessage {
+        MailMessage(
+            id: id, accountId: accountId,
+            senderName: senderName, senderAddress: senderAddress,
+            subject: subject, snippet: snippet, body: body,
+            date: date, isRead: isRead, isStarred: isStarred,
+            imapUID: imapUID > 0 ? UInt32(imapUID) : nil
+        )
+    }
+}

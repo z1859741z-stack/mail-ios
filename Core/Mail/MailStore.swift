@@ -1,0 +1,239 @@
+import Foundation
+import SwiftData
+import SwiftUI
+
+/// App 级状态：真实账号（SwiftData 存元数据）+ 各家 IMAP 拉取 +
+/// SwiftData 缓存。没加真实账号时，收件箱用 MockMailProvider 顶着。
+@MainActor
+@Observable
+final class MailStore {
+    private let container: ModelContainer
+    private var context: ModelContext { container.mainContext }
+    private let mockProvider = MockMailProvider()
+    private var realProviders: [UUID: SwiftMailProvider] = [:]
+
+    var accounts: [Account] = []
+    /// 列表和筛选用的账号：没加真实账号时用 Mock 的 3 个示例账号，
+    /// 这样示例邮件的圆点颜色和筛选还能对上。
+    var displayAccounts: [Account] {
+        accounts.isEmpty ? mockProvider.accounts : accounts
+    }
+    var messages: [MailMessage] = []
+    /// 最近一次同步的中文错误；nil 表示没错。
+    var lastSyncError: String?
+    var isLoading = false
+
+    init(container: ModelContainer) {
+        self.container = container
+        loadAccounts()
+    }
+
+    // MARK: - 账号
+
+    func loadAccounts() {
+        let descriptor = FetchDescriptor<StoredAccount>(sortBy: [SortDescriptor(\.createdAt)])
+        let stored = (try? context.fetch(descriptor)) ?? []
+        accounts = stored.map { Account(stored: $0) }
+        realProviders = Dictionary(
+            uniqueKeysWithValues: accounts
+                .filter { SwiftMailProvider.serverSettings(for: $0.type) != nil }
+                .map { ($0.id, SwiftMailProvider(account: $0)) }
+        )
+    }
+
+    /// 加账号：先连 IMAP 验证，通过才存账号元数据 + Keychain 凭据。
+    /// 返回 nil 表示成功，否则是中文错误。
+    func addAccount(emailAddress: String, type: Account.AccountType, password: String) async -> String? {
+        do {
+            try await SwiftMailProvider.verify(emailAddress: emailAddress, type: type, password: password)
+        } catch {
+            return Self.chineseError(error)
+        }
+        let account = Account(
+            id: UUID(),
+            displayName: type.displayName,
+            emailAddress: emailAddress,
+            type: type,
+            color: type.color
+        )
+        context.insert(StoredAccount(account: account))
+        do {
+            try context.save()
+        } catch {
+            return "保存账号失败，请重试"
+        }
+        do {
+            try KeychainStore.save(secret: password, accountId: account.id, kind: .password)
+        } catch {
+            // 凭据没存上：账号不能留，整个回滚。
+            if let stored = fetchStoredAccount(id: account.id) {
+                context.delete(stored)
+                try? context.save()
+            }
+            return "凭据保存失败，请重试"
+        }
+        loadAccounts()
+        await fetchInbox()
+        return nil
+    }
+
+    func deleteAccount(_ account: Account) {
+        if let stored = fetchStoredAccount(id: account.id) {
+            context.delete(stored)
+        }
+        let accountId = account.id
+        if let cached = try? context.fetch(
+            FetchDescriptor<CachedMessage>(predicate: #Predicate { $0.accountId == accountId })
+        ) {
+            for row in cached { context.delete(row) }
+        }
+        try? context.save()
+        try? KeychainStore.deleteAll(accountId: account.id)
+        loadAccounts()
+        messages.removeAll { $0.accountId == account.id }
+    }
+
+    // MARK: - 收件箱
+
+    func fetchInbox() async {
+        isLoading = true
+        defer { isLoading = false }
+        guard !accounts.isEmpty else {
+            messages = (try? await mockProvider.fetchInbox()) ?? []
+            lastSyncError = nil
+            return
+        }
+        var all: [MailMessage] = []
+        var errors: [String] = []
+        await withTaskGroup(of: (UUID, Result<[MailMessage], Error>).self) { group in
+            for account in accounts {
+                guard let provider = realProviders[account.id] else { continue }
+                group.addTask {
+                    do {
+                        return (account.id, .success(try await provider.fetchInbox()))
+                    } catch {
+                        return (account.id, .failure(error))
+                    }
+                }
+            }
+            for await (accountId, result) in group {
+                switch result {
+                case .success(let list):
+                    all.append(contentsOf: list)
+                    cache(messages: list)
+                case .failure(let error):
+                    errors.append(Self.chineseError(error))
+                    all.append(contentsOf: cachedMessages(accountId: accountId))
+                }
+            }
+        }
+        messages = all.sorted { $0.date > $1.date }
+        lastSyncError = errors.isEmpty ? nil : errors.joined(separator: "；")
+    }
+
+    // MARK: - 正文
+
+    /// 先走网络取，失败再读缓存，最后才用列表里已有的正文（Mock 才有）。
+    func fetchBody(id: UUID, fallback: String) async -> String {
+        guard let message = messages.first(where: { $0.id == id }) else {
+            return fallback
+        }
+        if let provider = realProviders[message.accountId] {
+            do {
+                let text: String
+                if let uid = message.imapUID {
+                    text = try await provider.fetchBody(uid: uid)
+                } else {
+                    text = try await provider.fetchBody(id: id)
+                }
+                updateBody(id: id, body: text)
+                return text
+            } catch {
+                lastSyncError = Self.chineseError(error)
+            }
+        }
+        if let cached = fetchCachedMessage(id: id), !cached.body.isEmpty {
+            return cached.body
+        }
+        if !message.body.isEmpty { return message.body }
+        return fallback
+    }
+
+    // MARK: - 缓存
+
+    private func cache(messages list: [MailMessage]) {
+        for message in list {
+            upsertCache(message)
+        }
+        try? context.save()
+    }
+
+    private func upsertCache(_ message: MailMessage) {
+        if let row = fetchCachedMessage(id: message.id) {
+            row.senderName = message.senderName
+            row.senderAddress = message.senderAddress
+            row.subject = message.subject
+            row.date = message.date
+            row.isRead = message.isRead
+            row.isStarred = message.isStarred
+            row.imapUID = message.imapUID.map(Int.init) ?? 0
+            if !message.snippet.isEmpty { row.snippet = message.snippet }
+            if !message.body.isEmpty { row.body = message.body }
+        } else {
+            context.insert(CachedMessage(message: message))
+        }
+    }
+
+    private func updateBody(id: UUID, body: String) {
+        guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
+        let snippet = String(body.replacingOccurrences(of: "\n", with: " ").prefix(100))
+        messages[index] = MailMessage(
+            id: messages[index].id, accountId: messages[index].accountId,
+            senderName: messages[index].senderName, senderAddress: messages[index].senderAddress,
+            subject: messages[index].subject, snippet: snippet, body: body,
+            date: messages[index].date, isRead: messages[index].isRead,
+            isStarred: messages[index].isStarred, imapUID: messages[index].imapUID
+        )
+        if let row = fetchCachedMessage(id: id) {
+            row.body = body
+            row.snippet = snippet
+            try? context.save()
+        }
+    }
+
+    private func cachedMessages(accountId: UUID) -> [MailMessage] {
+        let descriptor = FetchDescriptor<CachedMessage>(
+            predicate: #Predicate { $0.accountId == accountId },
+            sortBy: [SortDescriptor(\.date, order: .reverse)]
+        )
+        let rows = (try? context.fetch(descriptor)) ?? []
+        return rows.map { $0.asMailMessage }
+    }
+
+    private func fetchCachedMessage(id: UUID) -> CachedMessage? {
+        let descriptor = FetchDescriptor<CachedMessage>(predicate: #Predicate { $0.id == id })
+        return try? context.fetch(descriptor).first
+    }
+
+    private func fetchStoredAccount(id: UUID) -> StoredAccount? {
+        let descriptor = FetchDescriptor<StoredAccount>(predicate: #Predicate { $0.id == id })
+        return try? context.fetch(descriptor).first
+    }
+
+    /// 给界面看的中文错误。凭据本身绝不出现在这里。
+    static func chineseError(_ error: Error) -> String {
+        if let real = error as? SwiftMailProvider.RealMailError {
+            return real.localizedDescription
+        }
+        let text = error.localizedDescription.lowercased()
+        if text.contains("auth") || text.contains("login") || text.contains("credential")
+            || text.contains("password") || text.contains("invalid") {
+            return "登录失败：授权码/应用专用密码不正确，或未开启 IMAP"
+        }
+        if text.contains("network") || text.contains("connection") || text.contains("timeout")
+            || text.contains("timed out") || text.contains("offline") {
+            return "网络连接失败，请检查网络后重试"
+        }
+        return "同步失败：\(error.localizedDescription)"
+    }
+}

@@ -12,7 +12,7 @@ private final class TranslationSessionHolder: @unchecked Sendable {
 /// 邮件详情页：发件人、主题、时间、正文；翻译是真实功能（Apple Translation 框架，设备端）。
 struct MessageDetailView: View {
     let message: MailMessage
-    let provider: MockMailProvider
+    let store: MailStore
 
     @State private var bodyText = ""
     @State private var translatedText: String?
@@ -73,11 +73,7 @@ struct MessageDetailView: View {
             }
         }
         .task {
-            do {
-                bodyText = try await provider.fetchBody(id: message.id)
-            } catch {
-                bodyText = message.body
-            }
+            bodyText = await store.fetchBody(id: message.id, fallback: message.body)
         }
         .translationTask(
             TranslationSession.Configuration(

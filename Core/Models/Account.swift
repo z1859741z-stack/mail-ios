@@ -7,6 +7,23 @@ struct Account: Identifiable {
         case qq
         case gmail
         case outlook
+
+        /// 列表圆点颜色：按类型固定，不存库。
+        var color: Color {
+            switch self {
+            case .qq: return .red
+            case .gmail: return .blue
+            case .outlook: return .orange
+            }
+        }
+
+        var displayName: String {
+            switch self {
+            case .qq: return "QQ 邮箱"
+            case .gmail: return "Gmail"
+            case .outlook: return "Outlook"
+            }
+        }
     }
 
     let id: UUID
@@ -14,4 +31,12 @@ struct Account: Identifiable {
     let emailAddress: String
     let type: AccountType
     let color: Color
+
+    init(stored: StoredAccount) {
+        self.id = stored.id
+        self.displayName = stored.displayName
+        self.emailAddress = stored.emailAddress
+        self.type = stored.type
+        self.color = stored.type.color
+    }
 }

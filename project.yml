@@ -3,6 +3,10 @@ options:
   deploymentTarget:
     iOS: 18.0
   swiftVersion: "6.0"
+packages:
+  SwiftMail:
+    url: https://github.com/Cocoanetics/SwiftMail
+    from: 1.18.0
 targets:
   MailApp:
     type: application
@@ -12,6 +16,9 @@ targets:
       - path: App
       - path: Features
       - path: Core
+    dependencies:
+      - package: SwiftMail
+        product: SwiftMail
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.z1859741z.mailapp

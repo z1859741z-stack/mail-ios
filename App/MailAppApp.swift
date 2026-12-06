@@ -1,24 +1,33 @@
+import SwiftData
 import SwiftUI
 
 @main
 struct MailAppApp: App {
-    private let provider = MockMailProvider()
+    private let container: ModelContainer
+    @State private var store: MailStore
+
+    init() {
+        let container = try! ModelContainer(for: StoredAccount.self, CachedMessage.self)
+        self.container = container
+        _store = State(initialValue: MailStore(container: container))
+    }
 
     var body: some Scene {
         WindowGroup {
-            RootView(provider: provider)
+            RootView(store: store)
         }
+        .modelContainer(container)
     }
 }
 
-/// 底部 TabView：收件箱 / 已发送（占位）/ 设置（占位），iOS 26 原生 Tab 栏。
+/// 底部 TabView：收件箱 / 已发送（占位）/ 设置，iOS 26 原生 Tab 栏。
 struct RootView: View {
-    let provider: MockMailProvider
+    let store: MailStore
 
     var body: some View {
         TabView {
             Tab("收件箱", systemImage: "tray") {
-                InboxView(provider: provider)
+                InboxView(store: store)
             }
             Tab("已发送", systemImage: "paperplane") {
                 NavigationStack {
@@ -28,11 +37,7 @@ struct RootView: View {
                 }
             }
             Tab("设置", systemImage: "gear") {
-                NavigationStack {
-                    Text("设置（占位）")
-                        .foregroundStyle(.secondary)
-                        .navigationTitle("设置")
-                }
+                AccountsView(store: store)
             }
         }
     }
