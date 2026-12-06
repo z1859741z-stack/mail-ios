@@ -11,7 +11,8 @@ import SwiftUI
 /// 不做 BIMI：BIMI 标志是 SVG，SwiftUI 没有系统 SVG 渲染，
 /// 且要先查 DNS TXT 记录，超出本任务范围（见 TASK-007 汇报）。
 /// 远程头像只在设置里「加载远程头像」打开时才取；图片走
-/// URLSession 共享缓存 + 内存缓存，不存文件。
+/// ImageLoader（TASK-016：内存 + 磁盘缓存、降采样、内存警告清理、
+/// 磁盘上限 200MB）。
 /// 隐私注意：取 Gravatar 会把邮箱 MD5 发给 Gravatar，
 /// 取 favicon 会把发件域名发给对方服务器；介意就关掉开关。
 struct SenderAvatarView: View {
@@ -24,8 +25,6 @@ struct SenderAvatarView: View {
     /// 不把虚构邮箱的 MD5 发给 Gravatar。
     @AppStorage("demoMode") private var demoMode = true
     @State private var uiImage: UIImage?
-
-    private static let memoryCache = NSCache<NSString, UIImage>()
 
     var body: some View {
         ZStack {
@@ -79,46 +78,26 @@ struct SenderAvatarView: View {
         guard loadRemoteAvatars else { return }
         let cleanEmail = email.trimmingCharacters(in: .whitespaces).lowercased()
         guard !cleanEmail.isEmpty else { return }
-        if let cached = Self.memoryCache.object(forKey: cleanEmail as NSString) {
-            uiImage = cached
-            return
-        }
-        // 1. Gravatar
+        // 1. Gravatar（降采样到显示尺寸 ×2，TASK-016 走 ImageLoader）
         let md5 = Self.md5Hex(cleanEmail)
-        if let image = await Self.fetchImage(
-            from: URL(string: "https://www.gravatar.com/avatar/\(md5)?d=404&s=128")
+        if let image = await ImageLoader.shared.image(
+            for: URL(string: "https://www.gravatar.com/avatar/\(md5)?d=404&s=128"),
+            maxPixelSize: size * 2
         ) {
-            set(image, for: cleanEmail)
+            uiImage = image
             return
         }
         // 2. 发件域名 favicon
         if let domain = cleanEmail.split(separator: "@").last.map(String.init) {
             for path in ["apple-touch-icon.png", "favicon.ico"] {
-                if let image = await Self.fetchImage(
-                    from: URL(string: "https://\(domain)/\(path)")
+                if let image = await ImageLoader.shared.image(
+                    for: URL(string: "https://\(domain)/\(path)"),
+                    maxPixelSize: size * 2
                 ) {
-                    set(image, for: cleanEmail)
+                    uiImage = image
                     return
                 }
             }
-        }
-    }
-
-    private func set(_ image: UIImage, for key: String) {
-        Self.memoryCache.setObject(image, forKey: key as NSString)
-        uiImage = image
-    }
-
-    /// 只接受 HTTP 200 且能解成图片的响应；其余一律 nil，交给下一来源。
-    private static func fetchImage(from url: URL?) async -> UIImage? {
-        guard let url else { return nil }
-        do {
-            let (data, response) = try await URLSession.shared.data(from: url)
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-                  let image = UIImage(data: data) else { return nil }
-            return image
-        } catch {
-            return nil
         }
     }
 

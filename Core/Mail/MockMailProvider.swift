@@ -289,6 +289,14 @@ struct MockMailProvider: MailProvider {
         messages.sorted { $0.date > $1.date }
     }
 
+    /// Mock 分页（TASK-016）：按内存列表切片，与真实分页同一口径。
+    func fetchInboxPage(page: Int, pageSize: Int) async throws -> [MailMessage] {
+        let sorted = messages.sorted { $0.date > $1.date }
+        let start = page * pageSize
+        guard start < sorted.count else { return [] }
+        return Array(sorted[start..<min(start + pageSize, sorted.count)])
+    }
+
     func fetchBody(id: UUID) async throws -> String {
         guard let message = messages.first(where: { $0.id == id }) else {
             throw MockMailError.messageNotFound
