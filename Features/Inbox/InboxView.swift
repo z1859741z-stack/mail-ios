@@ -83,17 +83,32 @@ struct InboxView: View {
             .badge(unreadCount)
             Tab("稍后", systemImage: "clock", value: .deferred) {
                 tabRoot {
-                    simpleList(title: "稍后", messages: deferredMessages, emptyText: "暂无稍后的邮件", swipeStyle: .deferred)
+                    simpleList(
+                        title: "稍后", messages: deferredMessages,
+                        emptyIcon: "clock", emptyTitle: "没有稍后的邮件",
+                        emptySubtitle: "左滑一封邮件，选「稍后」，到点会回到收件箱",
+                        swipeStyle: .deferred
+                    )
                 }
             }
             Tab("星标", systemImage: "star", value: .starred) {
                 tabRoot {
-                    simpleList(title: "星标", messages: starredMessages, emptyText: "还没有星标邮件", swipeStyle: .inbox)
+                    simpleList(
+                        title: "星标", messages: starredMessages,
+                        emptyIcon: "star", emptyTitle: "还没有星标邮件",
+                        emptySubtitle: "左滑一封邮件，点「星标」就能在这里找到它",
+                        swipeStyle: .inbox
+                    )
                 }
             }
             Tab("已处理", systemImage: "checkmark.square", value: .done) {
                 tabRoot {
-                    simpleList(title: "已处理", messages: doneMessages, emptyText: "还没有已处理的邮件", swipeStyle: .inbox)
+                    simpleList(
+                        title: "已处理", messages: doneMessages,
+                        emptyIcon: "checkmark.square", emptyTitle: "还没有已处理的邮件",
+                        emptySubtitle: "右滑一封邮件，点「完成」就归到这里",
+                        swipeStyle: .inbox
+                    )
                 }
             }
             Tab(value: .search, role: .search) {
@@ -101,6 +116,9 @@ struct InboxView: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        .overlay(alignment: .bottom) {
+            deleteToast
+        }
         .sheet(isPresented: $showCompose) {
             ComposeView(store: store)
         }
@@ -172,12 +190,10 @@ struct InboxView: View {
                 }
             }
             if accountMessages.isEmpty {
-                Text("还没有邮件")
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .listRowInsets(EdgeInsets(top: 40, leading: 16, bottom: 0, trailing: 16))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
+                EmptyStateView(
+                    icon: "tray", title: "收件箱是空的",
+                    subtitle: "新邮件到了会显示在这里"
+                )
             }
         }
         .listStyle(.plain)
@@ -191,10 +207,11 @@ struct InboxView: View {
     }
 
     /// 顶栏 + 海鸥 + 问候区：是列表的第一行，随列表滚动。
+    /// 海鸥只在顶栏上方的空白条里飞（R8：不压文字）。
     private var headerRow: some View {
-        ZStack(alignment: .top) {
+        VStack(alignment: .leading, spacing: 0) {
             SeagullSkyView()
-                .frame(height: 190)
+                .frame(height: 64)
             VStack(alignment: .leading, spacing: 14) {
                 topBar
                 greeting
@@ -268,22 +285,32 @@ struct InboxView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("设置")
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    accountChip(label: "全部", color: .primary, selected: selectedAccountId == nil) {
-                        selectedAccountId = nil
-                    }
+            // 账号筛选（TASK-014，R9）：顶栏只放一个胶囊，点开菜单选账号，
+            // 不再平铺「QQ」等各账号。
+            Menu {
+                Picker("账号", selection: $selectedAccountId) {
+                    Text("全部").tag(nil as UUID?)
                     ForEach(store.displayAccounts) { account in
-                        accountChip(
-                            label: shortName(for: account),
-                            color: account.color,
-                            selected: selectedAccountId == account.id
-                        ) {
-                            selectedAccountId = account.id
-                        }
+                        Text(shortName(for: account)).tag(account.id as UUID?)
                     }
                 }
+            } label: {
+                HStack(spacing: 4) {
+                    Circle().fill(selectedAccountColor).frame(width: 8, height: 8)
+                    Text(selectedAccountLabel)
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background {
+                    Capsule().fill(Color.primary.opacity(0.10))
+                }
             }
+            .buttonStyle(.plain)
+            .foregroundStyle(.primary)
+
+            Spacer()
 
             Button {
                 showCompose = true
@@ -300,27 +327,22 @@ struct InboxView: View {
         .padding(.horizontal, 16)
     }
 
-    private func accountChip(label: String, color: Color, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            action()
-        } label: {
-            HStack(spacing: 4) {
-                Circle().fill(color).frame(width: 8, height: 8)
-                Text(label)
-                    .font(.subheadline)
-                    .fontWeight(selected ? .semibold : .regular)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background {
-                if selected {
-                    Capsule().fill(Color.primary.opacity(0.10))
-                }
-            }
+    /// 当前选中的账号在胶囊里显示的名字。
+    private var selectedAccountLabel: String {
+        guard let id = selectedAccountId,
+              let account = store.displayAccounts.first(where: { $0.id == id }) else {
+            return "全部"
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(selected ? .primary : .secondary)
+        return shortName(for: account)
+    }
+
+    /// 当前选中的账号在胶囊里显示的小色点颜色。
+    private var selectedAccountColor: Color {
+        guard let id = selectedAccountId,
+              let account = store.displayAccounts.first(where: { $0.id == id }) else {
+            return .primary
+        }
+        return account.color
     }
 
     private func shortName(for account: Account) -> String {
@@ -353,11 +375,16 @@ struct InboxView: View {
         .padding(.horizontal, 16)
     }
 
+    /// 问候语按本地时间分段（TASK-014，R7：凌晨 2 点显示「早上好」是错的）。
     private var greetingWord: String {
         let hour = Calendar.current.component(.hour, from: Date())
-        if hour < 12 { return "早上好" }
-        if hour < 18 { return "下午好" }
-        return "晚上好"
+        switch hour {
+        case 5..<11: return "早上好"
+        case 11..<13: return "中午好"
+        case 13..<18: return "下午好"
+        case 18..<23: return "晚上好"
+        default: return "夜深了"
+        }
     }
 
     /// 最多 3 个小圆头像叠放，带描边。
@@ -399,19 +426,38 @@ struct InboxView: View {
         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+        // 左滑三键（TASK-014，SPEC）：星标 / 稍后 / 删除，不允许全滑触发。
+        // 声明顺序：先声明的最靠右边缘（Apple 文档），
+        // 这样视觉上从左到右是 星标 / 稍后 / 删除。
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button {
-                markDone(message)
+                deleteMessage(message)
             } label: {
-                Label("完成", systemImage: "checkmark")
+                Label("删除", systemImage: "trash")
             }
-            .tint(.green)
+            .tint(.deleteRed)
             Button {
                 deferMessage(message)
             } label: {
                 Label("稍后", systemImage: "clock")
             }
-            .tint(.orange)
+            .tint(.laterGreen)
+            Button {
+                toggleStar(message)
+            } label: {
+                Label(message.isStarred ? "取消星标" : "星标",
+                      systemImage: message.isStarred ? "star.slash" : "star")
+            }
+            .tint(.starGold)
+        }
+        // 右滑仍是「完成」。
+        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+            Button {
+                markDone(message)
+            } label: {
+                Label("完成", systemImage: "checkmark")
+            }
+            .tint(.doneGray)
         }
         .transition(.move(edge: .top).combined(with: .opacity))
         .opacity(appeared ? 1 : 0)
@@ -470,9 +516,57 @@ struct InboxView: View {
         deferredIds.insert(message.id)
     }
 
+    /// 星标切换（TASK-014）：内存 + 缓存，星标 Tab 实时增减。
+    private func toggleStar(_ message: MailMessage) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        store.toggleStar(message)
+    }
+
+    /// 删除（TASK-014）：本地先移出 + toast 撤销 5 秒，超时后才提交服务器。
+    private func deleteMessage(_ message: MailMessage) {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        store.deleteMessage(message)
+    }
+
+    // MARK: - 删除 toast（TASK-014）
+
+    /// 底部 toast：删除后 5 秒内显示「已删除 · 撤销」；服务器提交失败时
+    /// 显示轻提示。盖在 Tab 栏上方。
+    @ViewBuilder
+    private var deleteToast: some View {
+        if store.pendingDeletion != nil {
+            HStack(spacing: 12) {
+                Text("已删除")
+                    .font(.subheadline)
+                Button("撤销") {
+                    store.undoDelete()
+                }
+                .font(.subheadline)
+                .fontWeight(.semibold)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .adaptiveGlass(in: Capsule())
+            .padding(.bottom, 96)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        } else if let error = store.deleteError {
+            Text(error)
+                .font(.subheadline)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .adaptiveGlass(in: Capsule())
+                .padding(.bottom, 96)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
     // MARK: - 其他 Tab
 
-    private func simpleList(title: String, messages: [MailMessage], emptyText: String, swipeStyle: RowSwipe) -> some View {
+    private func simpleList(
+        title: String, messages: [MailMessage],
+        emptyIcon: String, emptyTitle: String, emptySubtitle: String,
+        swipeStyle: RowSwipe
+    ) -> some View {
         List {
             Text(title)
                 .font(.title3)
@@ -485,12 +579,7 @@ struct InboxView: View {
                 simpleRow(message, index: index, swipeStyle: swipeStyle)
             }
             if messages.isEmpty {
-                Text(emptyText)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .listRowInsets(EdgeInsets(top: 40, leading: 16, bottom: 0, trailing: 16))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
+                EmptyStateView(icon: emptyIcon, title: emptyTitle, subtitle: emptySubtitle)
             }
         }
         .listStyle(.plain)
@@ -508,28 +597,44 @@ struct InboxView: View {
         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+        // 左滑三键（TASK-014）：星标 / 稍后（稍后 Tab 里是取消稍后）/ 删除。
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button {
-                markDone(message)
+                deleteMessage(message)
             } label: {
-                Label("完成", systemImage: "checkmark")
+                Label("删除", systemImage: "trash")
             }
-            .tint(.green)
+            .tint(.deleteRed)
             if swipeStyle == .deferred {
                 Button {
                     deferredIds.remove(message.id)
                 } label: {
                     Label("取消稍后", systemImage: "clock.badge.xmark")
                 }
-                .tint(.gray)
+                .tint(.laterGreen)
             } else {
                 Button {
                     deferMessage(message)
                 } label: {
                     Label("稍后", systemImage: "clock")
                 }
-                .tint(.orange)
+                .tint(.laterGreen)
             }
+            Button {
+                toggleStar(message)
+            } label: {
+                Label(message.isStarred ? "取消星标" : "星标",
+                      systemImage: message.isStarred ? "star.slash" : "star")
+            }
+            .tint(.starGold)
+        }
+        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+            Button {
+                markDone(message)
+            } label: {
+                Label("完成", systemImage: "checkmark")
+            }
+            .tint(.doneGray)
         }
         .transition(.move(edge: .top).combined(with: .opacity))
         .opacity(appeared ? 1 : 0)

@@ -31,6 +31,16 @@ final class MailStore {
     var messages: [MailMessage] = []
     /// 已发送的本地记录，按时间倒序。
     var sentMessages: [SentMessage] = []
+    /// 待删除：本地已移出、5 秒撤销窗口内还没提交到服务器的邮件（TASK-014）。
+    var pendingDeletion: MailMessage?
+    /// 删除提交到服务器失败时的轻提示；界面显示后自动清除。
+    var deleteError: String?
+    /// 演示模式下删掉的虚构邮件 id（本轮内存里记着，刷新不再出现）。
+    private var deletedMockIds: Set<UUID> = []
+    /// 已提交到服务器的删除 id：防重复提交（取消任务与立即提交两条路
+    /// 可能在同一瞬间都走到 commitDeletion，只提交一次）。
+    private var committedDeletions: Set<UUID> = []
+    private var deletionTask: Task<Void, Never>?
     /// 最近一次同步的中文错误；nil 表示没错。
     var lastSyncError: String?
     var isLoading = false
@@ -159,6 +169,88 @@ final class MailStore {
         }
     }
 
+    /// 星标切换（TASK-014，行左滑）：内存 + 缓存一起改。
+    /// 服务器 \Flagged 同步以后任务再做（与「完成」的 IMAP 归档同类，见 TASK-008）。
+    func toggleStar(_ message: MailMessage) {
+        guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+        messages[index].isStarred.toggle()
+        if let row = fetchCachedMessage(id: message.id) {
+            row.isStarred = messages[index].isStarred
+            try? context.save()
+        }
+    }
+
+    // MARK: - 删除（TASK-014：本地先移出 + 5 秒撤销，超时后才提交到服务器）
+
+    /// 删除：无确认框。本地先移出（真实邮件同时删缓存行），
+    /// 5 秒内可撤销；超时后真实邮件才 IMAP 移到服务器已删除文件夹，
+    /// 演示/示例邮件只删本地（没有服务器）。
+    /// 5 秒内又删另一封：上一封不等满 5 秒，立即提交。
+    func deleteMessage(_ message: MailMessage) {
+        deletionTask?.cancel()
+        deletionTask = nil
+        if let pending = pendingDeletion {
+            pendingDeletion = nil
+            Task { await commitDeletion(pending) }
+        }
+        messages.removeAll { $0.id == message.id }
+        if message.imapUID != nil {
+            if let row = fetchCachedMessage(id: message.id) {
+                context.delete(row)
+                try? context.save()
+            }
+        } else {
+            deletedMockIds.insert(message.id)
+        }
+        pendingDeletion = message
+        deletionTask = Task {
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            await commitDeletion(message)
+        }
+    }
+
+    /// 撤销删除：取消提交，把邮件放回列表（真实邮件同时恢复缓存行）。
+    func undoDelete() {
+        guard let message = pendingDeletion else { return }
+        deletionTask?.cancel()
+        deletionTask = nil
+        pendingDeletion = nil
+        deletedMockIds.remove(message.id)
+        committedDeletions.remove(message.id)
+        messages.append(message)
+        messages.sort { $0.date > $1.date }
+        if message.imapUID != nil {
+            upsertCache(message)
+            try? context.save()
+        }
+    }
+
+    /// 把一封已移出的邮件提交到服务器已删除文件夹；只由删除流程调。
+    /// 失败回滚：本地恢复 + 轻提示（不抛错，不卡界面）。
+    private func commitDeletion(_ message: MailMessage) async {
+        if pendingDeletion?.id == message.id { pendingDeletion = nil }
+        guard !committedDeletions.contains(message.id) else { return }
+        committedDeletions.insert(message.id)
+        guard let uid = message.imapUID,
+              let provider = realProviders[message.accountId] else { return }
+        do {
+            try await provider.moveToTrash(uid: uid)
+        } catch {
+            committedDeletions.remove(message.id)
+            messages.append(message)
+            messages.sort { $0.date > $1.date }
+            upsertCache(message)
+            try? context.save()
+            deleteError = "删除失败，已恢复这封邮件"
+            let shown = deleteError
+            Task {
+                try? await Task.sleep(for: .seconds(5))
+                if deleteError == shown { deleteError = nil }
+            }
+        }
+    }
+
     // MARK: - 发信
 
     /// 发一封邮件。返回 nil 表示成功，否则是中文错误。
@@ -204,12 +296,15 @@ final class MailStore {
         defer { isLoading = false }
         if demoMode {
             // 演示模式：只用虚构数据，不连网、不读真实缓存。
-            messages = (try? await mockProvider.fetchInbox()) ?? []
+            // 本轮删掉的虚构邮件不再出现（deletedMockIds）。
+            messages = ((try? await mockProvider.fetchInbox()) ?? [])
+                .filter { !deletedMockIds.contains($0.id) }
             lastSyncError = nil
             return
         }
         guard !accounts.isEmpty else {
-            messages = (try? await mockProvider.fetchInbox()) ?? []
+            messages = ((try? await mockProvider.fetchInbox()) ?? [])
+                .filter { !deletedMockIds.contains($0.id) }
             lastSyncError = nil
             return
         }

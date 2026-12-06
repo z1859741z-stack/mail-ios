@@ -128,13 +128,44 @@ actor SwiftMailProvider: MailProvider {
             // server.mailboxes 是 actor 隔离属性，外部读不到，直接用
             // listMailboxes 的返回值。
             let mailboxes = try await server.listMailboxes()
-            var result: [MailboxRole: String] = [:]
-            for mailbox in mailboxes {
-                if let role = MailboxFolders.role(for: mailbox), result[role] == nil {
-                    result[role] = mailbox.name
-                }
+            return Self.folderNames(from: mailboxes)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    /// 文件夹列表 → 角色映射（QQ / 163 中文名、Gmail [Gmail]/Trash 等都认）。
+    private static func folderNames(from mailboxes: [Mailbox.Info]) -> [MailboxRole: String] {
+        var result: [MailboxRole: String] = [:]
+        for mailbox in mailboxes {
+            if let role = MailboxFolders.role(for: mailbox), result[role] == nil {
+                result[role] = mailbox.name
             }
-            return result
+        }
+        return result
+    }
+
+    /// 把一封邮件移到服务器「已删除」文件夹（TASK-014：删除的 5 秒撤销窗口过后才调）。
+    /// 文件夹名按上面的角色映射取（QQ / Gmail / 163 各自的文件夹名），
+    /// 映射不到时退到 SwiftMail 内置的 moveToTrash（SPECIAL-USE \Trash，兜底 "Trash"）。
+    /// 服务器不支持 MOVE 时 SwiftMail 自动退到 COPY + 删原信 + EXPUNGE。
+    func moveToTrash(uid: UInt32) async throws {
+        guard let settings = Self.serverSettings(for: account.type) else {
+            throw RealMailError.unsupportedAccountType
+        }
+        let server = IMAPServer(host: settings.host, port: settings.port)
+        do {
+            try await server.connect()
+            defer { Task { try? await server.logout() } }
+            try await login(server: server)
+            _ = try await server.selectMailbox("INBOX")
+            let mailboxes = try await server.listMailboxes()
+            let set = UIDSet(UID(uid))
+            if let trash = Self.folderNames(from: mailboxes)[.trash] {
+                try await server.move(messages: set, to: trash)
+            } else {
+                try await server.moveToTrash(messages: set)
+            }
         } catch {
             throw Self.mapError(error)
         }
