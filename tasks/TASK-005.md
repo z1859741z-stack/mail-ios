@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-005 App 图标：简约扁平，三套变体
 
