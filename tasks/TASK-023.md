@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-023 开屏图标深色模式用深色版
 
