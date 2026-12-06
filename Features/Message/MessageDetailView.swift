@@ -1,6 +1,14 @@
 import SwiftUI
 import Translation
 
+/// 存 TranslationSession 的容器。TranslationSession 本身不是 Sendable，
+/// 直接放 @State 里再传进 Task 会被 Swift 6 严格并发拦住；用一个
+/// @unchecked Sendable 的 holder 中转，session 只在详情页出现后由
+/// .translationTask 写入一次，翻译按钮读到它才可用。
+private final class TranslationSessionHolder: @unchecked Sendable {
+    var session: TranslationSession?
+}
+
 /// 邮件详情页：发件人、主题、时间、正文；翻译是真实功能（Apple Translation 框架，设备端）。
 struct MessageDetailView: View {
     let message: MailMessage
@@ -9,7 +17,7 @@ struct MessageDetailView: View {
     @State private var bodyText = ""
     @State private var translatedText: String?
     @State private var isShowingTranslation = false
-    @State private var translationSession: TranslationSession?
+    @State private var sessionHolder = TranslationSessionHolder()
     @State private var translationError: String?
 
     private var isBodyChinese: Bool {
@@ -61,7 +69,7 @@ struct MessageDetailView: View {
                         translate()
                     }
                 }
-                .disabled(isBodyChinese || translationSession == nil)
+                .disabled(isBodyChinese || sessionHolder.session == nil)
             }
         }
         .task {
@@ -77,12 +85,12 @@ struct MessageDetailView: View {
                 target: Locale.Language(identifier: "zh-Hans")
             )
         ) { session in
-            translationSession = session
+            sessionHolder.session = session
         }
     }
 
     private func translate() {
-        guard let translationSession else { return }
+        guard let translationSession = sessionHolder.session else { return }
         translationError = nil
         Task {
             do {
