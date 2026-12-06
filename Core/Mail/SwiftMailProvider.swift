@@ -48,7 +48,7 @@ actor SwiftMailProvider: MailProvider {
             try await server.connect()
             defer { Task { try? await server.logout() } }
             if type == .netease {
-                Self.applyNetEaseIdentification(to: server)
+                await Self.applyNetEaseIdentification(to: server)
             }
             try await server.login(username: emailAddress, password: password)
             _ = try await server.selectMailbox("INBOX")
@@ -76,7 +76,7 @@ actor SwiftMailProvider: MailProvider {
     /// 这样 SwiftMail 内部重连时拿到的永远是有效 token。
     private func login(server: IMAPServer) async throws {
         if account.type == .netease {
-            Self.applyNetEaseIdentification(to: server)
+            await Self.applyNetEaseIdentification(to: server)
         }
         switch account.type {
         case .outlook:
@@ -102,9 +102,9 @@ actor SwiftMailProvider: MailProvider {
     /// 能力时不会发，拒绝 ID（NO/BAD）也不会让认证失败。
     /// 只对网易账号设置，其他家不动。support-email 没加：项目没有客服邮箱，
     /// 见任务汇报问 Hark。
-    static func applyNetEaseIdentification(to server: IMAPServer) {
+    static func applyNetEaseIdentification(to server: IMAPServer) async {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
-        server.setClientIdentification(Identification(
+        await server.setClientIdentification(Identification(
             name: "MailApp",
             version: version,
             vendor: "MailApp"
@@ -123,9 +123,13 @@ actor SwiftMailProvider: MailProvider {
             try await server.connect()
             defer { Task { try? await server.logout() } }
             try await login(server: server)
-            _ = try await server.listSpecialUseMailboxes()
+            // 全量列表自己映射：SwiftMail 的 listSpecialUseMailboxes 只返回
+            // 带 SPECIAL-USE 属性的文件夹，中文名文件夹可能不在其中；
+            // server.mailboxes 是 actor 隔离属性，外部读不到，直接用
+            // listMailboxes 的返回值。
+            let mailboxes = try await server.listMailboxes()
             var result: [MailboxRole: String] = [:]
-            for mailbox in server.mailboxes {
+            for mailbox in mailboxes {
                 if let role = MailboxFolders.role(for: mailbox), result[role] == nil {
                     result[role] = mailbox.name
                 }
