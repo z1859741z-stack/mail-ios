@@ -50,7 +50,7 @@ struct InboxView: View {
                 } label: {
                     Label("写信", systemImage: "square.and.pencil")
                 }
-                .buttonStyle(.glass)
+                .adaptiveGlassButtonStyle()
                 .padding()
             }
             .sheet(isPresented: $showCompose) {

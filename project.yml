@@ -1,13 +1,13 @@
 name: MailApp
 options:
   deploymentTarget:
-    iOS: 26.0
+    iOS: 18.0
   swiftVersion: "6.0"
 targets:
   MailApp:
     type: application
     platform: iOS
-    deploymentTarget: 26.0
+    deploymentTarget: 18.0
     sources:
       - path: App
       - path: Features
