@@ -674,7 +674,7 @@ struct InboxView: View {
     private static func nextMondayMorning() -> Date {
         Calendar.current.nextDate(
             after: Date(),
-            matching: DateComponents(weekday: 2, hour: 8, minute: 0),
+            matching: DateComponents(hour: 8, minute: 0, weekday: 2),
             matchingPolicy: .nextTime
         ) ?? Date()
     }
