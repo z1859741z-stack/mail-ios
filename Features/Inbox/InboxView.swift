@@ -1,16 +1,16 @@
 import SwiftUI
 
 /// 统一收件箱：NavigationStack + List，按日期倒序。
+/// 没加真实账号时显示 Mock 示例邮件；加了账号就走真实收信 + 缓存。
 struct InboxView: View {
-    let provider: MockMailProvider
+    let store: MailStore
 
-    @State private var messages: [MailMessage] = []
     @State private var selectedAccountId: UUID?
     @State private var searchText = ""
     @State private var showCompose = false
 
     private var filteredMessages: [MailMessage] {
-        messages
+        store.messages
             .filter { selectedAccountId == nil || $0.accountId == selectedAccountId }
             .filter {
                 searchText.isEmpty
@@ -22,9 +22,16 @@ struct InboxView: View {
 
     var body: some View {
         NavigationStack {
-            List(filteredMessages) { message in
-                NavigationLink(value: message) {
-                    MessageRow(message: message, account: account(for: message))
+            List {
+                if let error = store.lastSyncError {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+                ForEach(filteredMessages) { message in
+                    NavigationLink(value: message) {
+                        MessageRow(message: message, account: account(for: message))
+                    }
                 }
             }
             .navigationTitle("收件箱")
@@ -33,7 +40,7 @@ struct InboxView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
                         Button("全部账号") { selectedAccountId = nil }
-                        ForEach(provider.accounts) { account in
+                        ForEach(store.displayAccounts) { account in
                             Button(account.displayName) { selectedAccountId = account.id }
                         }
                     } label: {
@@ -42,7 +49,7 @@ struct InboxView: View {
                 }
             }
             .navigationDestination(for: MailMessage.self) { message in
-                MessageDetailView(message: message, provider: provider)
+                MessageDetailView(message: message, store: store)
             }
             .overlay(alignment: .bottomTrailing) {
                 Button {
@@ -57,24 +64,23 @@ struct InboxView: View {
                 ComposeView()
             }
             .task {
-                do {
-                    messages = try await provider.fetchInbox()
-                } catch {
-                    messages = []
-                }
+                await store.fetchInbox()
+            }
+            .refreshable {
+                await store.fetchInbox()
             }
         }
     }
 
     private var selectedAccountName: String {
         guard let selectedAccountId,
-              let account = provider.accounts.first(where: { $0.id == selectedAccountId })
+              let account = store.displayAccounts.first(where: { $0.id == selectedAccountId })
         else { return "全部账号" }
         return account.displayName
     }
 
     private func account(for message: MailMessage) -> Account? {
-        provider.accounts.first { $0.id == message.accountId }
+        store.displayAccounts.first { $0.id == message.accountId }
     }
 }
 

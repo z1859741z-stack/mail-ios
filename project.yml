@@ -3,6 +3,14 @@ options:
   deploymentTarget:
     iOS: 18.0
   swiftVersion: "6.0"
+packages:
+  SwiftMail:
+    url: https://github.com/Cocoanetics/SwiftMail
+    # 注意：不能写 from: 1.18.0。SwiftMail 1.18.0 把 swift-nio-imap 钉在
+    # main 的某个 revision 上（未发版），SPM 拒绝“稳定版依赖不稳定版”，
+    # 会报 no versions match。这里直接钉 1.18.0 标签对应的提交，
+    # 代码与 1.18.0 完全一致，只是换了一种锁法。
+    revision: 3b09f6e7de8273c19fb5c8f296cd2bdecc55c99e
 targets:
   MailApp:
     type: application
@@ -12,6 +20,9 @@ targets:
       - path: App
       - path: Features
       - path: Core
+    dependencies:
+      - package: SwiftMail
+        product: SwiftMail
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.z1859741z.mailapp
