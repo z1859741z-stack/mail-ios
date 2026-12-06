@@ -12,6 +12,10 @@ import UIKit
 struct InboxView: View {
     let store: MailStore
 
+    /// 入场动画开关（TASK-019）：由根视图的开屏状态控制，开屏退场时翻成
+    /// true；默认 true，不传时保持原来的直接显示。
+    var entranceAppeared: Bool = true
+
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("displayName") private var displayName = "伊森"
     /// 演示模式（TASK-017）：开着时问候不用真名，顶栏账号筛显示虚构账号。
@@ -25,7 +29,6 @@ struct InboxView: View {
     @State private var showSettings = false
     @State private var deferredIds: Set<UUID> = []
     @State private var doneIds: Set<UUID> = []
-    @State private var appeared = false
     @State private var headerOffset: CGFloat = 0
     @State private var headerBaseline: CGFloat?
     @State private var pullArmed = false
@@ -128,9 +131,6 @@ struct InboxView: View {
         .task {
             await store.fetchInbox()
         }
-        .onAppear {
-            withAnimation(.easeOut(duration: 0.4)) { appeared = true }
-        }
     }
 
     /// 一个 Tab 的根：背景光斑 + NavigationStack，详情用 zoom 过渡。
@@ -216,6 +216,8 @@ struct InboxView: View {
                 topBar
                 greeting
             }
+            // 顶栏 + 问候区入场（TASK-019）：开屏退场后 0.06 秒淡入上移。
+            .entranceAppear(appeared: entranceAppeared, delay: 0.06)
             .padding(.top, 6)
         }
         .frame(maxWidth: .infinity)
@@ -460,9 +462,8 @@ struct InboxView: View {
             .tint(.doneGray)
         }
         .transition(.move(edge: .top).combined(with: .opacity))
-        .opacity(appeared ? 1 : 0)
-        .offset(y: appeared ? 0 : 10)
-        .animation(.easeOut(duration: 0.35).delay(Double(min(index, 10)) * 0.03), value: appeared)
+        // 入场动画（TASK-019）：开屏退场后按行号错开 0.03 秒，最多排到第 12 行。
+        .rowEntrance(appeared: entranceAppeared, index: index)
     }
 
     private func rowContent(_ message: MailMessage) -> some View {
@@ -637,9 +638,8 @@ struct InboxView: View {
             .tint(.doneGray)
         }
         .transition(.move(edge: .top).combined(with: .opacity))
-        .opacity(appeared ? 1 : 0)
-        .offset(y: appeared ? 0 : 10)
-        .animation(.easeOut(duration: 0.35).delay(Double(min(index, 10)) * 0.03), value: appeared)
+        // 入场动画（TASK-019）：同收件箱行，开屏退场后按行号错开。
+        .rowEntrance(appeared: entranceAppeared, index: index)
     }
 
     private var searchPlaceholder: some View {
