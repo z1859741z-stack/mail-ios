@@ -17,6 +17,7 @@ struct InboxView: View {
     var entranceAppeared: Bool = true
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("displayName") private var displayName = "伊森"
     /// 演示模式（TASK-017）：开着时问候不用真名，顶栏账号筛显示虚构账号。
     @AppStorage("demoMode") private var demoMode = true
@@ -27,7 +28,12 @@ struct InboxView: View {
     @State private var selectedMessage: MailMessage?
     @State private var showCompose = false
     @State private var showSettings = false
-    @State private var deferredIds: Set<UUID> = []
+    /// 稍后时间选择：正在给哪封邮件选稍后（TASK-025）。
+    @State private var pendingDeferMessage: MailMessage?
+    @State private var showDeferSheet = false
+    @State private var customDeferDate = Date()
+    /// 稍后 toast：刚稍后的邮件 + 时间，5 秒内可撤销（TASK-025）。
+    @State private var snoozeToast: (message: MailMessage, until: Date)?
     @State private var doneIds: Set<UUID> = []
     @State private var headerOffset: CGFloat = 0
     @State private var headerBaseline: CGFloat?
@@ -43,26 +49,30 @@ struct InboxView: View {
             .sorted { $0.date > $1.date }
     }
 
-    /// 来信：真人发的（非订阅）。
+    /// 来信：真人发的（非订阅）。稍后的邮件不在收件箱里（SPEC：
+    /// 收件箱是「未完成、未稍后」的邮件），到点后才回来。
     private var personalMessages: [MailMessage] {
-        accountMessages.filter { !$0.isSubscription }
+        accountMessages.filter { !$0.isSubscription && $0.snoozedUntil == nil }
     }
 
-    /// 订阅：通知/营销/Newsletter。
+    /// 订阅：通知/营销/Newsletter。稍后的同样不在收件箱里。
     private var subscriptionMessages: [MailMessage] {
-        accountMessages.filter(\.isSubscription)
+        accountMessages.filter { $0.isSubscription && $0.snoozedUntil == nil }
     }
 
     private var unreadCount: Int {
-        accountMessages.filter { !$0.isRead }.count
+        accountMessages.filter { !$0.isRead && $0.snoozedUntil == nil }.count
     }
 
     private var starredMessages: [MailMessage] {
         accountMessages.filter(\.isStarred)
     }
 
+    /// 稍后：设了稍后时间、还没到点的邮件，按到点时间排序（SPEC）。
     private var deferredMessages: [MailMessage] {
-        accountMessages.filter { deferredIds.contains($0.id) }
+        accountMessages
+            .filter { $0.snoozedUntil != nil }
+            .sorted { ($0.snoozedUntil ?? .distantFuture) < ($1.snoozedUntil ?? .distantFuture) }
     }
 
     /// 已处理：点过「完成」的邮件（TASK-015 先记在本轮内存里，
@@ -128,8 +138,19 @@ struct InboxView: View {
         .sheet(isPresented: $showSettings) {
             AccountsView(store: store)
         }
+        .sheet(isPresented: $showDeferSheet) {
+            if let message = pendingDeferMessage {
+                deferSheet(message: message)
+            }
+        }
         .task {
             await store.fetchInbox()
+        }
+        // 回前台时检查到点的稍后（TASK-025）：不用等下次同步。
+        .onChange(of: scenePhase) { _, newValue in
+            if newValue == .active {
+                store.returnDueMessages()
+            }
         }
     }
 
@@ -439,7 +460,7 @@ struct InboxView: View {
             }
             .tint(.deleteRed)
             Button {
-                deferMessage(message)
+                showDeferOptions(for: message)
             } label: {
                 Label("稍后", systemImage: "clock")
             }
@@ -507,14 +528,26 @@ struct InboxView: View {
     private func markDone(_ message: MailMessage) {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         doneIds.insert(message.id)
-        deferredIds.remove(message.id)
+        store.cancelDefer(message)
         store.markRead(message)
     }
 
-    /// 稍后：先只记在本轮内存里，稍后 Tab 能看到；持久化以后任务再做。
-    private func deferMessage(_ message: MailMessage) {
+    /// 稍后：打开时间选择（TASK-025），选完才写缓存。
+    private func showDeferOptions(for message: MailMessage) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        deferredIds.insert(message.id)
+        pendingDeferMessage = message
+        customDeferDate = Date().addingTimeInterval(3600)
+        showDeferSheet = true
+    }
+
+    /// 稍后到指定时间：写缓存 + toast「已稍后至 X」5 秒内可撤销。
+    private func deferMessage(_ message: MailMessage, until: Date) {
+        store.deferMessage(message, until: until)
+        snoozeToast = (message, until)
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            if snoozeToast?.message.id == message.id { snoozeToast = nil }
+        }
     }
 
     /// 星标切换（TASK-014）：内存 + 缓存，星标 Tab 实时增减。
@@ -558,7 +591,108 @@ struct InboxView: View {
                 .adaptiveGlass(in: Capsule())
                 .padding(.bottom, 96)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
+        } else if let toast = snoozeToast {
+            // 稍后 toast（TASK-025）：「已稍后至 X · 撤销」，5 秒自动消失。
+            HStack(spacing: 12) {
+                Text("已稍后至 \(Self.snoozeText(for: toast.until))")
+                    .font(.subheadline)
+                Button("撤销") {
+                    store.cancelDefer(toast.message)
+                    snoozeToast = nil
+                }
+                .font(.subheadline)
+                .fontWeight(.semibold)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .adaptiveGlass(in: Capsule())
+            .padding(.bottom, 96)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
         }
+    }
+
+    // MARK: - 稍后时间选择（TASK-025）
+
+    /// 稍后 sheet：今晚 / 明早 / 下周一三个快捷时间 + 自选时间。
+    private func deferSheet(message: MailMessage) -> some View {
+        NavigationStack {
+            List {
+                Section {
+                    Button("今晚 21:00") {
+                        deferMessage(message, until: Self.tonight())
+                        showDeferSheet = false
+                    }
+                    Button("明早 8:00") {
+                        deferMessage(message, until: Self.tomorrowMorning())
+                        showDeferSheet = false
+                    }
+                    Button("下周一 8:00") {
+                        deferMessage(message, until: Self.nextMondayMorning())
+                        showDeferSheet = false
+                    }
+                }
+                Section("自选时间") {
+                    DatePicker(
+                        "时间", selection: $customDeferDate,
+                        in: Date()...Date().addingTimeInterval(30 * 24 * 3600),
+                        displayedComponents: [.date, .hourAndMinute]
+                    )
+                    Button("稍后到这个时间") {
+                        deferMessage(message, until: customDeferDate)
+                        showDeferSheet = false
+                    }
+                }
+            }
+            .navigationTitle("稍后")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { showDeferSheet = false }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+
+    /// 今晚 21:00（已过 21 点就顺延到明天 21 点）。
+    private static func tonight() -> Date {
+        let now = Date()
+        let todayNine = Calendar.current.date(
+            bySettingHour: 21, minute: 0, second: 0, of: now
+        ) ?? now
+        if todayNine > now { return todayNine }
+        return Calendar.current.date(byAdding: .day, value: 1, to: todayNine) ?? todayNine
+    }
+
+    /// 明早 8:00。
+    private static func tomorrowMorning() -> Date {
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+        return Calendar.current.date(bySettingHour: 8, minute: 0, second: 0, of: tomorrow) ?? tomorrow
+    }
+
+    /// 下周一 8:00。
+    private static func nextMondayMorning() -> Date {
+        Calendar.current.nextDate(
+            after: Date(),
+            matching: DateComponents(hour: 8, minute: 0, weekday: 2),
+            matchingPolicy: .nextTime
+        ) ?? Date()
+    }
+
+    /// 稍后时间中文显示：今天 / 明天 / 周X / MM-dd + HH:mm。
+    private static func snoozeText(for date: Date) -> String {
+        let calendar = Calendar.current
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        let time = formatter.string(from: date)
+        if calendar.isDateInToday(date) { return "今天 \(time)" }
+        if calendar.isDateInTomorrow(date) { return "明天 \(time)" }
+        let weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+        if let nextWeek = calendar.date(byAdding: .day, value: 7, to: Date()), date < nextWeek {
+            return "\(weekdays[calendar.component(.weekday, from: date) - 1]) \(time)"
+        }
+        formatter.dateFormat = "MM-dd HH:mm"
+        return formatter.string(from: date)
     }
 
     // MARK: - 其他 Tab
@@ -591,8 +725,16 @@ struct InboxView: View {
         Button {
             selectedMessage = message
         } label: {
-            rowContent(message)
-                .matchedTransitionSource(id: message.id, in: zoomNamespace)
+            VStack(alignment: .leading, spacing: 2) {
+                rowContent(message)
+                    .matchedTransitionSource(id: message.id, in: zoomNamespace)
+                // 稍后 Tab 的行显示小字「稍后回来 · 时间」（SPEC）。
+                if swipeStyle == .deferred, let until = message.snoozedUntil {
+                    Text("稍后回来 · \(Self.snoozeText(for: until))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
         .buttonStyle(PressScaleButtonStyle())
         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
@@ -608,14 +750,14 @@ struct InboxView: View {
             .tint(.deleteRed)
             if swipeStyle == .deferred {
                 Button {
-                    deferredIds.remove(message.id)
+                    store.cancelDefer(message)
                 } label: {
                     Label("取消稍后", systemImage: "clock.badge.xmark")
                 }
                 .tint(.laterGreen)
             } else {
                 Button {
-                    deferMessage(message)
+                    showDeferOptions(for: message)
                 } label: {
                     Label("稍后", systemImage: "clock")
                 }

@@ -13,6 +13,9 @@ struct MailMessage: Identifiable, Hashable {
     let date: Date
     var isRead: Bool
     var isStarred: Bool
+    /// 稍后时间（TASK-025）：nil 表示没稍后；到点后清掉，回到收件箱。
+    /// 只存本地，不同步到服务器（IMAP 没有标准稍后字段）。
+    var snoozedUntil: Date?
     let imapUID: UInt32?
 
     init(
@@ -20,6 +23,7 @@ struct MailMessage: Identifiable, Hashable {
         senderName: String, senderAddress: String,
         subject: String, snippet: String, body: String,
         date: Date, isRead: Bool, isStarred: Bool,
+        snoozedUntil: Date? = nil,
         imapUID: UInt32? = nil
     ) {
         self.id = id
@@ -32,6 +36,7 @@ struct MailMessage: Identifiable, Hashable {
         self.date = date
         self.isRead = isRead
         self.isStarred = isStarred
+        self.snoozedUntil = snoozedUntil
         self.imapUID = imapUID
     }
 }
