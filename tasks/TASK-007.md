@@ -1,4 +1,4 @@
-status: doing
+status: done
 
 # TASK-007 收件箱改成伊森喜欢的款式（参考图 docs/design/ref-inbox.jpeg）
 
