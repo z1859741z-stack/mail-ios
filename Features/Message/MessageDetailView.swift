@@ -1,0 +1,113 @@
+import SwiftUI
+import Translation
+
+/// 邮件详情页：发件人、主题、时间、正文；翻译是真实功能（Apple Translation 框架，设备端）。
+struct MessageDetailView: View {
+    let message: MailMessage
+    let provider: MockMailProvider
+
+    @State private var bodyText = ""
+    @State private var translatedText: String?
+    @State private var isShowingTranslation = false
+    @State private var translationSession: TranslationSession?
+    @State private var translationError: String?
+
+    private var isBodyChinese: Bool {
+        let letters = bodyText.unicodeScalars.filter { !$0.properties.isWhitespace }
+        guard !letters.isEmpty else { return true }
+        let cjkCount = letters.filter { isCJK($0) }.count
+        return cjkCount * 2 >= letters.count
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(message.senderName)
+                    .font(.headline)
+                Text(message.senderAddress)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Text(Self.dateText(for: message.date))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Divider()
+                Text(bodyText)
+                    .font(.body)
+                if isShowingTranslation, let translatedText {
+                    Divider()
+                    Label("翻译（简体中文）", systemImage: "translate")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text(translatedText)
+                        .font(.body)
+                }
+                if let translationError {
+                    Text(translationError)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+        }
+        .navigationTitle(message.subject)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(isShowingTranslation ? "收起" : "翻译") {
+                    if isShowingTranslation {
+                        isShowingTranslation = false
+                    } else {
+                        translate()
+                    }
+                }
+                .disabled(isBodyChinese || translationSession == nil)
+            }
+        }
+        .task {
+            do {
+                bodyText = try await provider.fetchBody(id: message.id)
+            } catch {
+                bodyText = message.body
+            }
+        }
+        .translationTask(
+            TranslationSession.Configuration(
+                source: nil,
+                target: Locale.Language(identifier: "zh-Hans")
+            )
+        ) { session in
+            translationSession = session
+        }
+    }
+
+    private func translate() {
+        guard let translationSession else { return }
+        translationError = nil
+        Task {
+            do {
+                let response = try await translationSession.translate(bodyText)
+                translatedText = response.targetText
+                isShowingTranslation = true
+            } catch {
+                translationError = "翻译失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func isCJK(_ scalar: Unicode.Scalar) -> Bool {
+        let v = scalar.value
+        return (0x4E00...0x9FFF).contains(v)
+            || (0x3400...0x4DBF).contains(v)
+            || (0x3000...0x30FF).contains(v)
+            || (0xFF00...0xFFEF).contains(v)
+    }
+
+    private static func dateText(for date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        formatter.locale = Locale(identifier: "zh_CN")
+        return formatter.string(from: date)
+    }
+}
