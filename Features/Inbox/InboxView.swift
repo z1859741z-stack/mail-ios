@@ -532,7 +532,7 @@ struct InboxView: View {
 
 /// 顶栏偏移量（相对静止位置）：供下拉刷新和顶栏淡出用。
 private struct HeaderOffsetKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
+    static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = nextValue()
     }
