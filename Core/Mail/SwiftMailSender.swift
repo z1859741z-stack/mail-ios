@@ -2,8 +2,8 @@ import Foundation
 import SwiftMail
 
 /// 发信（SwiftMail 1.18.0 的 SMTPServer，TASK-003 已定）。
-/// QQ / Gmail，走 465 隐式 TLS；Outlook 要 OAuth2，v2 再接。
-/// 凭据每次现取现用，只进 Keychain，不写日志。
+/// QQ / Gmail 走 465 隐式 TLS + 密码登录；Outlook 走 587 STARTTLS + OAuth2 XOAUTH2，
+/// token 过期自动刷新（OutlookTokenStore）。凭据每次现取现用，只进 Keychain，不写日志。
 enum SwiftMailSender {
     enum SendError: Error {
         case noCredential
@@ -11,6 +11,7 @@ enum SwiftMailSender {
         case invalidRecipient(String)
         case senderRejected
         case loginFailed
+        case tokenExpired
         case networkFailed
         case unknown
     }
@@ -19,7 +20,7 @@ enum SwiftMailSender {
         switch type {
         case .qq: return ("smtp.qq.com", 465)
         case .gmail: return ("smtp.gmail.com", 465)
-        case .outlook: return nil
+        case .outlook: return ("smtp.office365.com", 587)
         }
     }
 
@@ -27,9 +28,6 @@ enum SwiftMailSender {
     static func send(from account: Account, to recipients: [String], subject: String, body: String) async throws {
         guard let settings = smtpSettings(for: account.type) else {
             throw SendError.unsupportedAccountType
-        }
-        guard let password = try? KeychainStore.fetch(accountId: account.id, kind: .password) else {
-            throw SendError.noCredential
         }
         // 先本地拦格式错的地址，省一次联网；服务器拒收的由 mapError 再分。
         if let bad = recipients.first(where: { !isValidEmail($0) }) {
@@ -41,11 +39,21 @@ enum SwiftMailSender {
             subject: subject,
             textBody: body
         )
+        // 587 默认走 STARTTLS（SwiftMail 的 .automatic），465 走隐式 TLS。
         let server = SMTPServer(host: settings.host, port: settings.port)
         do {
             try await server.connect()
             defer { Task { try? await server.disconnect() } }
-            try await server.login(username: account.emailAddress, password: password)
+            switch account.type {
+            case .outlook:
+                let token = try await OutlookTokenStore.shared.validAccessToken(accountId: account.id)
+                try await server.authenticateXOAUTH2(email: account.emailAddress, accessToken: token)
+            case .qq, .gmail:
+                guard let password = try? KeychainStore.fetch(accountId: account.id, kind: .password) else {
+                    throw SendError.noCredential
+                }
+                try await server.login(username: account.emailAddress, password: password)
+            }
             _ = try await server.sendEmail(email)
         } catch {
             throw mapError(error)
@@ -63,8 +71,22 @@ enum SwiftMailSender {
 
     /// 按 SwiftMail 的错误分原因：RCPT 阶段被拒就是收件人问题，
     /// 登录阶段的错按文字启发式区分，见汇报。
+    /// OAuth 的错先按类型分：tokenExpired / 刷新网络错（-1）单独走，
+    /// 其余授权错（刷新被拒等）都算登录过期。
     private static func mapError(_ error: Error) -> SendError {
         if let sendError = error as? SendError { return sendError }
+        if let oauth = error as? OutlookOAuthError {
+            switch oauth {
+            case .tokenExpired:
+                return .tokenExpired
+            case .tokenRequestFailed(let status) where status == -1:
+                return .networkFailed
+            case .tokenRequestFailed:
+                return .tokenExpired
+            default:
+                return .loginFailed
+            }
+        }
         if let smtpSendError = error as? SMTPSendError {
             switch smtpSendError.phase {
             case .rcptTo:
@@ -98,7 +120,7 @@ extension SwiftMailSender.SendError: LocalizedError {
         case .noCredential:
             return "账号凭据缺失，请删除后重新添加账号"
         case .unsupportedAccountType:
-            return "该邮箱暂不支持发信（Outlook 需 OAuth2，后续版本再接）"
+            return "该邮箱暂不支持发信"
         case .invalidRecipient(let address):
             if address.isEmpty {
                 return "收件人地址无效，请检查后重新输入"
@@ -107,7 +129,9 @@ extension SwiftMailSender.SendError: LocalizedError {
         case .senderRejected:
             return "发件人地址被服务器拒绝，请检查发件账号"
         case .loginFailed:
-            return "登录失败：授权码/应用专用密码不正确，或未开启 SMTP"
+            return "登录失败：凭据不正确、已过期，或未开启 SMTP"
+        case .tokenExpired:
+            return "Microsoft 登录已过期，请删除账号后重新添加"
         case .networkFailed:
             return "网络连接失败，请检查网络后重试"
         case .unknown:

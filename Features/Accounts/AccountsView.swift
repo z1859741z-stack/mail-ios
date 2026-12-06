@@ -35,7 +35,7 @@ struct AccountsView: View {
                 }
 
                 Section("说明") {
-                    Text("QQ 邮箱用授权码登录，Gmail 用应用专用密码。凭据只保存在本机钥匙串，不会上传，也不会写进邮件缓存。左滑可删除账号，删除会同时清掉该账号的钥匙串凭据和已缓存邮件。")
+                    Text("QQ 邮箱用授权码登录，Gmail 用应用专用密码，Outlook 用 Microsoft 账号登录（OAuth2）。凭据只保存在本机钥匙串，不会上传，也不会写进邮件缓存。左滑可删除账号，删除会同时清掉该账号的钥匙串凭据和已缓存邮件。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
