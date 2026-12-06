@@ -1,4 +1,4 @@
-status: doing
+status: done
 
 # TASK-022 已读 / 星标状态同步到服务器（IMAP flags）
 
