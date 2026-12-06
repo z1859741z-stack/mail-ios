@@ -7,6 +7,9 @@ struct AccountsView: View {
 
     @AppStorage("displayName") private var displayName = "伊森"
     @AppStorage("loadRemoteAvatars") private var loadRemoteAvatars = true
+    /// 远程图片（TASK-008）：默认开。关掉后详情页不加载正文里的远程图片
+    /// （防追踪像素），内嵌图片不受影响（数据已在本地）。
+    @AppStorage("loadRemoteImages") private var loadRemoteImages = true
     /// 演示模式（TASK-017）：默认开，只显示虚构邮件。
     @AppStorage("demoMode") private var demoMode = true
     @State private var showAdd = false
@@ -57,6 +60,10 @@ struct AccountsView: View {
                 Section("显示") {
                     Toggle("加载远程头像", isOn: $loadRemoteAvatars)
                     Text("关掉后发件人头像只显示首字母圆圈，不再向 Gravatar 或发件域名请求图片。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Toggle("加载远程图片", isOn: $loadRemoteImages)
+                    Text("关掉后邮件正文里的远程图片不再加载（防追踪像素），只显示占位；内嵌图片不受影响。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

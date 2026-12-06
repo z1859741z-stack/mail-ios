@@ -11,6 +11,9 @@ enum MailboxRole: String, CaseIterable {
     case drafts
     case trash
     case junk
+    /// 归档：SPECIAL-USE \Archive，或 Gmail 的 \All（All Mail，
+    /// 移出 INBOX 就是归档），中文名兜底「已归档/归档」。
+    case archive
 
     /// 界面显示的中文名。
     var displayName: String {
@@ -19,6 +22,7 @@ enum MailboxRole: String, CaseIterable {
         case .drafts: return "草稿箱"
         case .trash: return "已删除"
         case .junk: return "垃圾邮件"
+        case .archive: return "已归档"
         }
     }
 }
@@ -31,6 +35,9 @@ enum MailboxFolders {
         if attributes.contains(.drafts) { return .drafts }
         if attributes.contains(.trash) { return .trash }
         if attributes.contains(.junk) { return .junk }
+        // Gmail 的 All Mail 带 \All：移进去就是归档（移出 INBOX）。
+        if attributes.contains(.archive) { return .archive }
+        if attributes.contains(.all) { return .archive }
         return role(forName: mailbox.name)
     }
 
@@ -58,6 +65,10 @@ enum MailboxFolders {
         if last.contains("垃圾")
             || ["junk", "spam", "junk e-mail"].contains(lower) {
             return .junk
+        }
+        if last.contains("已归档") || last.contains("归档")
+            || ["archive", "archives", "all mail"].contains(lower) {
+            return .archive
         }
         return nil
     }

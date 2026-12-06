@@ -16,6 +16,12 @@ struct MailMessage: Identifiable, Hashable {
     /// 稍后时间（TASK-025）：nil 表示没稍后；到点后清掉，回到收件箱。
     /// 只存本地，不同步到服务器（IMAP 没有标准稍后字段）。
     var snoozedUntil: Date?
+    /// 已完成（TASK-008）：点过「完成」的邮件。只存本地缓存，
+    /// 服务器上对应的是「已移出 INBOX」（归档）；失败回滚时清掉。
+    var isCompleted: Bool
+    /// 完成时间（TASK-008，顺带覆盖 TASK-026 的 doneAt 设计）：
+    /// 已处理 Tab 按它倒序排；nil 表示没完成过。
+    var doneAt: Date?
     let imapUID: UInt32?
 
     init(
@@ -24,6 +30,8 @@ struct MailMessage: Identifiable, Hashable {
         subject: String, snippet: String, body: String,
         date: Date, isRead: Bool, isStarred: Bool,
         snoozedUntil: Date? = nil,
+        isCompleted: Bool = false,
+        doneAt: Date? = nil,
         imapUID: UInt32? = nil
     ) {
         self.id = id
@@ -37,6 +45,8 @@ struct MailMessage: Identifiable, Hashable {
         self.isRead = isRead
         self.isStarred = isStarred
         self.snoozedUntil = snoozedUntil
+        self.isCompleted = isCompleted
+        self.doneAt = doneAt
         self.imapUID = imapUID
     }
 }

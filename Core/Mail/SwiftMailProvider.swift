@@ -15,6 +15,8 @@ actor SwiftMailProvider: MailProvider {
         case loginFailed
         case tokenExpired
         case networkFailed(String)
+        /// 归档失败：服务器上找不到归档文件夹（TASK-008：调用方只标已读）。
+        case noArchiveFolder
     }
 
     let account: Account
@@ -171,6 +173,31 @@ actor SwiftMailProvider: MailProvider {
         }
     }
 
+    /// 把一封邮件移到服务器归档文件夹（TASK-008：点「完成」）。
+    /// Gmail：\All（All Mail）就是归档，移进去即移出 INBOX；
+    /// 其他家：\Archive 或中文「已归档/归档」文件夹。
+    /// 找不到归档文件夹时抛 noArchiveFolder，调用方只标已读。
+    /// 服务器不支持 MOVE 时 SwiftMail 自动退到 COPY + 删原信 + EXPUNGE。
+    func moveToArchive(uid: UInt32) async throws {
+        guard let settings = Self.serverSettings(for: account.type) else {
+            throw RealMailError.unsupportedAccountType
+        }
+        let server = IMAPServer(host: settings.host, port: settings.port)
+        do {
+            try await server.connect()
+            defer { Task { try? await server.logout() } }
+            try await login(server: server)
+            _ = try await server.selectMailbox("INBOX")
+            let mailboxes = try await server.listMailboxes()
+            guard let archive = Self.folderNames(from: mailboxes)[.archive] else {
+                throw RealMailError.noArchiveFolder
+            }
+            try await server.move(messages: UIDSet(UID(uid)), to: archive)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
     /// 收件箱第 0 页（老接口，调下面的分页实现）。
     func fetchInbox() async throws -> [MailMessage] {
         try await fetchInboxPage(page: 0, pageSize: 30)
@@ -254,6 +281,75 @@ actor SwiftMailProvider: MailProvider {
         } catch {
             throw Self.mapError(error)
         }
+    }
+
+    /// 取详情页要的整套数据（TASK-008）：HTML 正文、纯文本、内嵌图片、
+    /// 附件、收件人/抄送。`fetchMessage` 整封取下，各 part 的 data 都在；
+    /// 内嵌图片和附件的 data 由调用方按需用（cid 替换成 data URL、
+    /// 附件点开才写临时文件）。
+    func fetchMessageDetail(id: UUID) async throws -> MessageDetail {
+        guard let info = infosById[id] else {
+            throw RealMailError.messageNotFound
+        }
+        return try await fetchMessageDetail(info: info)
+    }
+
+    /// 按 UID 取详情：App 重启后内存里的 id 映射没了，缓存里还留着 UID，
+    /// 用这个接着取。
+    func fetchMessageDetail(uid: UInt32) async throws -> MessageDetail {
+        guard let info = infosByUID[uid] else {
+            throw RealMailError.messageNotFound
+        }
+        return try await fetchMessageDetail(info: info)
+    }
+
+    private func fetchMessageDetail(info: MessageInfo) async throws -> MessageDetail {
+        guard let settings = Self.serverSettings(for: account.type) else {
+            throw RealMailError.unsupportedAccountType
+        }
+        let server = IMAPServer(host: settings.host, port: settings.port)
+        do {
+            try await server.connect()
+            defer { Task { try? await server.logout() } }
+            try await login(server: server)
+            _ = try await server.selectMailbox("INBOX")
+            let message = try await server.fetchMessage(from: info)
+            // 内嵌图片：contentId 去掉尖括号，与 HTML 里 `cid:xxx` 的 xxx 对齐；
+            // 没数据的 part 跳过（详情页留原引用，加载失败显示占位）。
+            let inlineImages = message.cids.compactMap { part -> MessageDetail.InlineImage? in
+                guard let cid = part.contentId, let data = part.decodedData() else { return nil }
+                let cleanId = cid.trimmingCharacters(in: CharacterSet(charactersIn: "<>"))
+                return MessageDetail.InlineImage(
+                    contentId: cleanId,
+                    mimeType: Self.baseMimeType(part.contentType),
+                    data: data
+                )
+            }
+            let attachments = message.attachments.map { part in
+                MailAttachment(
+                    filename: part.suggestedFilename,
+                    size: part.size,
+                    mimeType: Self.baseMimeType(part.contentType),
+                    data: part.decodedData()
+                )
+            }
+            return MessageDetail(
+                htmlBody: message.htmlBody,
+                plainText: message.textBody ?? message.preview(),
+                inlineImages: inlineImages,
+                attachments: attachments,
+                to: message.to,
+                cc: message.cc
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    /// "text/html; charset=utf-8" → "text/html"。
+    private static func baseMimeType(_ contentType: String) -> String {
+        contentType.components(separatedBy: ";").first?
+            .trimmingCharacters(in: .whitespaces) ?? "application/octet-stream"
     }
 
     // MARK: - 映射
@@ -360,6 +456,8 @@ extension SwiftMailProvider.RealMailError: LocalizedError {
             return "Microsoft 登录已过期，请删除账号后重新添加"
         case .networkFailed:
             return "网络连接失败，请检查网络后重试"
+        case .noArchiveFolder:
+            return "这个邮箱没有归档文件夹，已标已读"
         }
     }
 }
