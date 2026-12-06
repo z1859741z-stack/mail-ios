@@ -1,4 +1,4 @@
-status: review
+status: blocked
 
 # TASK-007 收件箱改成伊森喜欢的款式（参考图 docs/design/ref-inbox.jpeg）
 
@@ -60,3 +60,14 @@ status: review
 3. 「稍后」只记在本轮内存里（`deferredIds`），重启 App 就丢；持久化需模型加字段，以后任务再做。星标 Tab 是真实筛选（`isStarred` 已有）；搜索 Tab 是占位页，指向 TASK-011。
 4. 「完成」滑动目前只标已读；IMAP 归档移走是 TASK-008 的范围。
 5. 问候区名字默认写死「伊森」，设置里可改（已做输入框）。
+
+## 阻塞（2026-12-07 01:20，第三次 CI 红后停手）
+
+给 Hark：本任务已按规矩改 blocked，三次 CI 都是单行编译错，每次修完冒出下一个；最后这个已知怎么修，见下。
+
+三次 CI 失败记录：
+1. run 47675805970：`InboxView.swift:535` PreferenceKey 的 `static var defaultValue` 在 Swift 6 下不是并发安全的 → 已修（改 `static let`）。
+2. run 47676671721：`InboxView.swift:80` `.navigationTransition(.zoom)` 不能裸用，必须配 `matchedTransitionSource` → 已修（加 `zoomNamespace` + 两处 `matchedTransitionSource`）。
+3. run 47677665841：`SeagullSkyView.swift:46` `TimelineView.Animation` 不存在，`generic parameter 'Schedule' could not be inferred` → 未修。
+
+第 3 个的已知修复（下一轮直接改，不用再查）：把 `TimelineView(TimelineView.Animation(minimumInterval: ...))` 改回 `TimelineView(.animation(minimumInterval: ...))`。动画 schedule 的类型是 `TimelineSchedule.animation(...)` 那个静态方法，不是有 `TimelineView.Animation` 这个嵌套类型；最初那版 `.animation(...)` 是对的，是我多此一举改显式类型改错的。第一次 CI 只报了 PreferenceKey 的错，说明当时 `.animation(...)` 那行是能过的。
