@@ -31,7 +31,11 @@ struct Account: Identifiable {
     let emailAddress: String
     let type: AccountType
     let color: Color
+}
 
+extension Account {
+    /// 从 SwiftData 的 StoredAccount 还原。放 extension 里，
+    /// 不压掉成员初始化器（Mock 还在用它）。
     init(stored: StoredAccount) {
         self.id = stored.id
         self.displayName = stored.displayName
