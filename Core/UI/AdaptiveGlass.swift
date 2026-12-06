@@ -7,11 +7,13 @@ import SwiftUI
 extension View {
 
     /// 给视图加液态玻璃背景（iOS 26 原生 `.glassEffect`）。
+    @ViewBuilder
     func adaptiveGlass<S: Shape>(in shape: S) -> some View {
         self.glassEffect(.regular, in: shape)
     }
 
     /// 玻璃按钮样式（iOS 26 原生 `.glass` / `.glassProminent`）。
+    @ViewBuilder
     func adaptiveGlassButtonStyle(prominent: Bool = false) -> some View {
         if prominent {
             self.buttonStyle(.glassProminent)

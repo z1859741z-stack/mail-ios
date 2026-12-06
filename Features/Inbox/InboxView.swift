@@ -94,7 +94,7 @@ struct InboxView: View {
                     simpleList(title: "已处理", messages: doneMessages, emptyText: "还没有已处理的邮件", swipeStyle: .inbox)
                 }
             }
-            Tab(role: .search) {
+            Tab(value: .search, role: .search) {
                 tabRoot { searchPlaceholder }
             }
         }
@@ -548,13 +548,15 @@ struct InboxView: View {
     }
 }
 
-/// 底部 Tab（TASK-015：iOS 26 原生 TabView；搜索没有 value，
-/// 用 `Tab(role: .search)`，由系统渲染成右侧圆形玻璃按钮）。
+/// 底部 Tab（TASK-015：iOS 26 原生 TabView；搜索用 `Tab(value:role: .search)`，
+/// 光 `Tab(role:)` 的 TabValue 是 Never，和带 value 的 Tab 混用编不过；
+/// role 让系统渲染成右侧圆形玻璃按钮）。
 private enum MainTab: Hashable {
     case inbox
     case deferred
     case starred
     case done
+    case search
 }
 
 /// 顶栏偏移量（相对静止位置）：供下拉刷新和顶栏淡出用。
