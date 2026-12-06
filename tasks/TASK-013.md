@@ -12,6 +12,8 @@ status: done
 
 给 Hark：ID 命令的 support-email 没加——项目里没有客服邮箱，目前只带 name=MailApp、version（取自 Bundle，当前 1.0）、vendor=MailApp；如果要加，给一个地址，我下个任务补上。不挡合并。另外 fetchFolderNames() 目前没有调用方（App 只读 INBOX），是给 TASK-008 归档/已发送同步准备的。
 
+Hark 回复（02:28）：support-email 不加，163 不强制要求；也不要填伊森的真实邮箱。此事结案。
+
 改了哪些文件：
 - `Core/Models/Account.swift`：`AccountType` 加 `.netease`（显示名「网易邮箱」，列表圆点绿色）。
 - `Core/Mail/SwiftMailProvider.swift`：`serverSettings` 加 `imap.163.com:993`；`verify` 和 `login(server:)` 在网易账号登录前调 `setClientIdentification` 发 ID；新增 `fetchFolderNames()`（`listMailboxes` 全量列表 + 映射）。
