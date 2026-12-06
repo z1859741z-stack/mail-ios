@@ -1,4 +1,4 @@
-status: doing
+status: review
 
 # TASK-003 v1 真 IMAP 收信：QQ + Gmail，凭据存 Keychain
 
@@ -35,3 +35,27 @@ status: doing
 
 ## Hark 拍板（2026-12-06）
 选 SwiftMail（Cocoanetics/SwiftMail，BSD-2，IMAP+SMTP 一套）。KeychainStore 已合并。请继续做第 2–4 项（真实 MailProvider、账号添加页、SwiftData 缓存），SMTP 发信（TASK-004）同用 SwiftMail。依赖要锁版本（1.18.0 起），确认 iOS 18 可编译；不行就写汇报「给 Hark：」。
+
+## 汇报（2026-12-06，续做第 2–4 项）
+给 Hark：无。库已按你的决定接入，iOS 18 可编译（CI 绿）。下面是实现说明和几个请你事后审的点，不用你先拍板。
+
+- 改了哪些文件：
+  - `project.yml`：接 SwiftMail，钉在 1.18.0 标签对应的提交 `3b09f6e7de8273c19fb5c8f296cd2bdecc55c99e`。注意：不能写 `from: 1.18.0`——SwiftMail 1.18.0 把 swift-nio-imap 钉在 main 的某个 revision 上（未发版），SPM 拒绝“稳定版依赖不稳定版”，CI 第一轮就是这么红的（`no versions match 1.18.1..<2.0.0`）。钉提交与 1.18.0 代码完全一致，只是换了一种锁法。SwiftMail 自身声明的最低平台就是 iOS 18.0。
+  - 新增 `Core/Mail/SwiftMailProvider.swift`：actor 实现 `MailProvider`，IMAPServer 直连 imap.qq.com:993 / imap.gmail.com:993（隐式 TLS）；取最新 50 封信头（发件人/主题/时间/已读/星标），按 UID 取正文（优先纯文本，没有再去 HTML 标签）；`verify` 供保存账号前验证。MailMessage.id 由账号 id + UID 的 SHA256 稳定生成，同一封邮件反复同步还是同一个 id。
+  - 新增 `Core/Mail/MailStore.swift`：@MainActor 编排层。真实账号并行拉取（TaskGroup），失败的那个账号读 SwiftData 缓存顶着，错误拼成中文显示在收件箱顶部；没加账号时继续用 MockMailProvider。加账号先连 IMAP 验证，通过才存元数据 + Keychain；凭据存不上会把账号回滚掉。删账号同时清 Keychain 和该账号的缓存。
+  - 新增 `Core/Models/StoredAccount.swift` / `CachedMessage.swift`：SwiftData 模型。账号只存元数据，邮件缓存头 + 正文（离线可看），凭据绝不进这里。
+  - 新增 `Features/Accounts/AddAccountView.swift` / `AccountsView.swift`：添加页按邮箱后缀认 QQ/Gmail（qq.com/vip.qq.com/foxmail.com、gmail.com/googlemail.com），保存前验证，失败给中文原因；设置页列出已加账号，可左滑删除。
+  - `App/MailAppApp.swift`：建 ModelContainer（StoredAccount + CachedMessage），RootView 改传 MailStore；设置 Tab 从占位换成 AccountsView。
+  - `Features/Inbox/InboxView.swift` / `Features/Message/MessageDetailView.swift`：改走 MailStore；下拉刷新；详情页取正文走网络，失败读缓存。
+  - `Core/Models/Account.swift`：AccountType 加 color/displayName；`init(stored:)` 放 extension 里（不压成员初始化器，第一轮 CI 红就是这个原因）。
+  - `Core/Models/MailMessage.swift`：加 `imapUID: UInt32?`（默认 nil，Mock 不受影响）。
+  - 新增 `tasks/TASK-005.md`（status: todo，App 图标任务）。
+- 怎么验证的：PR #4 的 GitHub Actions 编译通过（macOS 模拟器编译，不签名），运行链接 https://github.com/z1859741z-stack/mail-ios/actions/runs/47662681901。
+- 已实测：编译通过（附运行链接），真机未验证。
+- 未验证（本机 Linux 无 Xcode，都需真机跑）：QQ/Gmail 真实账号添加、收件箱列表、正文打开、Keychain 读写、离线缓存读取；登录失败/网络失败的中文提示映射是否准确。
+- 请事后审的点：
+  1. 登录失败和网络失败是按 SwiftMail 错误文字启发式区分的（auth/login/credential 等关键词），可能误判；真机测一下 QQ 授权码错、Gmail 应用专用密码错、断网三种情况。
+  2. 列表摘要初始是空的（只拉了信头，没拉正文），点开一封后才把摘要补进缓存。想让列表直接有摘要就得把 50 封正文全拉下来，流量大，v1 先这样。
+  3. 只拉最新 50 封；服务器上删掉的邮件缓存里还留着（离线可看，v1 接受）。
+  4. Outlook 没接：密码登录已被微软关掉，要 OAuth2，等 v2。
+  5. 全仓 grep 确认：没有密码/授权码/token 写进代码、日志、SwiftData（本次新增代码里只有占位说明文字）。
