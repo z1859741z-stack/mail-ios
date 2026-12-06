@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-015 最低版本改为 iOS 26，删掉 18–25 回退
 
