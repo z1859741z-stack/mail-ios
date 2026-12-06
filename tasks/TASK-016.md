@@ -1,4 +1,4 @@
-status: later
+status: todo
 
 # TASK-016 性能与同步按 ARCHITECTURE「性能与同步」落实
 
