@@ -19,7 +19,7 @@ status: review
 - `Core/Mail/MailboxFolders.swift`（新）：`MailboxRole`（已发送/草稿箱/已删除/垃圾邮件）+ 映射（SPECIAL-USE 属性优先 → 中文名 → 英文名）+ Modified UTF-7 解码。
 - `Features/Accounts/AddAccountView.swift`：识别 `@163.com` / `@126.com` / `@yeah.net`，引导文字说明去 163 网页端「设置 → POP3/SMTP/IMAP」里开 IMAP 并生成授权码；`imapHost` 加 `imap.163.com:993`。
 - `Features/Inbox/InboxView.swift`：rebase 到 TASK-007 合并后的 main 时补 `shortName` 的 `.netease` → 「网易」，否则新 enum 会让那里的穷举 switch 编译失败。
-- `tasks/TASK-014.md`（新，顺手起草）：v3 后台刷新，status: todo。
+- `tasks/TASK-016.md`（新，顺手起草）：v3 后台刷新，status: todo。（原想叫 TASK-014，rebase 时 Hark 已新建了 TASK-014，改号避让。）
 
 怎么验证的：编译以 PR 的 GitHub Actions 为准（本机 Linux 无 Xcode，无法本地编译）。
 已实测：Modified UTF-7 编解码按同一算法在 Python 里验过（已发送/草稿箱/已删除/垃圾邮件/发件箱/`INBOX.已发送`/`&-` 转义全对）；ID 命令支持情况按 SwiftMail 1.18.0 钉住的 revision `3b09f6e7` 源码核实（`IMAPServer.setClientIdentification` + 公开的 `Identification`，注释里明确提到 NetEase 163/126），不用 fork 库。
