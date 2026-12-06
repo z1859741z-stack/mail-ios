@@ -1,35 +1,41 @@
 import Foundation
 import SwiftUI
 
-/// 假数据实现：3 个假账号（QQ / Gmail / Outlook 各一），共 20 封中英日混合假邮件，
-/// 日期分布在最近 7 天。没接真实账号前，UI 就用它。
+/// 虚构数据实现（TASK-017：演示模式用）。
+///
+/// 3 个虚构账号（晨光 / 云端 / 白鹭），共 30 封虚构邮件，
+/// 中文为主、夹少量英文，日期分布在最近 7 天。
+/// 规则（见 docs/design/SPEC.md「演示模式」）：人名、公司名、
+/// 邮箱域名全部虚构，不得用真实品牌、真实人名、真实邮箱域名，
+/// 域名只用 example.com / example.org。订阅类用群发样地址
+/// （news / notify / digest 等本地部分），其余算来信。
 struct MockMailProvider: MailProvider {
     let accounts: [Account]
     private let messages: [MailMessage]
 
     init() {
-        let qq = Account(
+        let morning = Account(
             id: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!,
-            displayName: "QQ 邮箱",
-            emailAddress: "123456789@qq.com",
+            displayName: "晨光邮箱",
+            emailAddress: "hello@example.com",
             type: .qq,
             color: .red
         )
-        let gmail = Account(
+        let cloud = Account(
             id: UUID(uuidString: "22222222-2222-2222-2222-222222222222")!,
-            displayName: "Gmail",
-            emailAddress: "ethan.demo@gmail.com",
+            displayName: "云端邮箱",
+            emailAddress: "me@example.org",
             type: .gmail,
             color: .blue
         )
-        let outlook = Account(
+        let egret = Account(
             id: UUID(uuidString: "33333333-3333-3333-3333-333333333333")!,
-            displayName: "Outlook",
-            emailAddress: "ethan.demo@outlook.com",
+            displayName: "白鹭邮箱",
+            emailAddress: "hi@example.com",
             type: .outlook,
             color: .orange
         )
-        self.accounts = [qq, gmail, outlook]
+        self.accounts = [morning, cloud, egret]
 
         func hoursAgo(_ hours: Double) -> Date {
             Date().addingTimeInterval(-hours * 3600)
@@ -37,164 +43,244 @@ struct MockMailProvider: MailProvider {
 
         self.messages = [
             MailMessage(
-                id: UUID(), accountId: qq.id,
-                senderName: "腾讯视频", senderAddress: "service@v.qq.com",
-                subject: "您的会员即将到期，记得续费",
-                snippet: "尊敬的用户，您的腾讯视频 VIP 会员还有 3 天到期……",
-                body: "尊敬的用户：\n\n您的腾讯视频 VIP 会员还有 3 天到期，到期后将无法继续观看会员专享内容。如需继续使用，请及时续费。\n\n感谢您的支持！",
+                id: UUID(), accountId: morning.id,
+                senderName: "林小雨", senderAddress: "linxiaoyu@example.com",
+                subject: "周末去爬山吗？",
+                snippet: "这周六天气不错，西山那边有条新开的步道……",
+                body: "你好呀：\n\n这周六天气不错，西山那边有条新开的步道，风景很好，全程大概三个小时。你要不要一起去？\n\n早上八点在地铁口集合，记得带水。\n\n林小雨",
                 date: hoursAgo(1), isRead: false, isStarred: false
             ),
             MailMessage(
-                id: UUID(), accountId: gmail.id,
-                senderName: "GitHub", senderAddress: "noreply@github.com",
-                subject: "[mail-ios] A new pull request was opened",
-                snippet: "Hark opened a pull request: architecture, CI and TASK-001…",
-                body: "Hi,\n\nHark opened a pull request in z1859741z-stack/mail-ios: \"Architecture, CI build check and TASK-001\".\n\nPlease review the changes when you have time.\n\nThanks,\nThe GitHub Team",
+                id: UUID(), accountId: cloud.id,
+                senderName: "陈默", senderAddress: "chenmo@example.com",
+                subject: "周三例会纪要",
+                snippet: "这次例会定了三件事：下周交初稿、周五前确认名单……",
+                body: "大家好：\n\n这次例会定了三件事：下周三之前交初稿；周五之前确认参会名单；下个月的排班表由小王先拟一版。\n\n纪要附在后面，有问题随时找我。\n\n陈默",
                 date: hoursAgo(2), isRead: false, isStarred: true
             ),
             MailMessage(
-                id: UUID(), accountId: outlook.id,
-                senderName: "Microsoft 365", senderAddress: "no-reply@microsoft.com",
-                subject: "Your monthly usage summary is ready",
-                snippet: "Here is a summary of your Microsoft 365 usage this month…",
-                body: "Hello,\n\nYour Microsoft 365 monthly usage summary is ready. You used OneDrive storage, Outlook mail and Teams meetings this month.\n\nSign in to view the full report.",
+                id: UUID(), accountId: egret.id,
+                senderName: "晨光日报", senderAddress: "news@example.org",
+                subject: "早报：今天多云转晴，气温 12–20 度",
+                snippet: "今天白天多云转晴，傍晚风力加大，出门记得带件外套……",
+                body: "早上好：\n\n今天白天多云转晴，气温 12–20 度，傍晚风力加大，出门记得带件外套。明天有小雨，洗晒请抓紧今天。\n\n晨光日报",
                 date: hoursAgo(3), isRead: false, isStarred: false
             ),
             MailMessage(
-                id: UUID(), accountId: qq.id,
-                senderName: "京东", senderAddress: "jd@jd.com",
-                subject: "您的订单已发货，预计明天送达",
-                snippet: "您购买的商品已经发出，快递单号 JD123456789……",
-                body: "亲爱的用户：\n\n您购买的商品已经发出，快递单号 JD123456789，预计明天送达，请保持电话畅通。\n\n感谢您选择京东！",
-                date: hoursAgo(5), isRead: true, isStarred: false
+                id: UUID(), accountId: morning.id,
+                senderName: "苏晴", senderAddress: "suqing@example.org",
+                subject: "生日快乐！",
+                snippet: "生日快乐！今年的礼物在路上，明天应该就到了……",
+                body: "生日快乐！\n\n今年的礼物在路上，明天应该就到了，是一本你之前提过的画册。晚上有空一起吃个饭吗？我请客。\n\n苏晴",
+                date: hoursAgo(4), isRead: false, isStarred: false
             ),
             MailMessage(
-                id: UUID(), accountId: gmail.id,
-                senderName: "Apple", senderAddress: "no_reply@email.apple.com",
-                subject: "Your Apple ID was used to sign in",
-                snippet: "Your Apple ID was used to sign in to iCloud on a new device…",
-                body: "Dear customer,\n\nYour Apple ID was used to sign in to iCloud on a new device. If this was you, no action is needed. If you do not recognise this activity, please change your password immediately.",
-                date: hoursAgo(8), isRead: true, isStarred: false
+                id: UUID(), accountId: morning.id,
+                senderName: "赵天宇", senderAddress: "zhaotianyu@example.com",
+                subject: "本周进度表",
+                snippet: "附件是这周的进度表，红色的三行是延期的部分……",
+                body: "你好：\n\n附件是这周的进度表，红色的三行是延期的部分，主要是等对方确认。下周一上午我们碰一下，看看怎么赶。\n\n赵天宇",
+                date: hoursAgo(6), isRead: false, isStarred: false
             ),
             MailMessage(
-                id: UUID(), accountId: outlook.id,
-                senderName: "山田太郎", senderAddress: "taro.yamada@example.jp",
-                subject: "週末の予定について",
-                snippet: "今週末の食事の件ですが、土曜日の夜はいかがでしょうか……",
-                body: "こんにちは、\n\n今週末の食事の件ですが、土曜日の夜はいかがでしょうか。場所は新宿駅の近くが便利だと思います。\n\nご返信をお待ちしています。\n\n山田太郎",
-                date: hoursAgo(12), isRead: false, isStarred: false
+                id: UUID(), accountId: cloud.id,
+                senderName: "云端笔记", senderAddress: "notify@example.com",
+                subject: "你的笔记已同步到云端",
+                snippet: "刚刚同步了 3 条笔记，最近一次同步在 10 分钟前……",
+                body: "你好：\n\n刚刚同步了 3 条笔记，最近一次同步在 10 分钟前，全部完成，没有冲突。你可以在任何设备上查看。\n\n云端笔记",
+                date: hoursAgo(7), isRead: true, isStarred: false
             ),
             MailMessage(
-                id: UUID(), accountId: qq.id,
-                senderName: "中国移动", senderAddress: "10086@139.com",
-                subject: "11 月话费账单已出，请查收",
-                snippet: "尊敬的用户，您 11 月的话费账单已生成，本月消费 49.9 元……",
-                body: "尊敬的用户：\n\n您 11 月的话费账单已生成，本月消费 49.90 元，套餐内流量剩余 120GB。账单详情请登录中国移动 App 查看。",
-                date: hoursAgo(26), isRead: true, isStarred: false
+                id: UUID(), accountId: egret.id,
+                senderName: "周子航", senderAddress: "zhouzihang@example.org",
+                subject: "分享一篇读书笔记",
+                snippet: "上周读完的那本书，里面有一章讲时间管理的办法很实用……",
+                body: "你好：\n\n上周读完的那本书，里面有一章讲时间管理的办法很实用，我整理了一页笔记发你。核心就一句话：先做最难的那件。\n\n有空聊聊。\n\n周子航",
+                date: hoursAgo(9), isRead: true, isStarred: false
             ),
             MailMessage(
-                id: UUID(), accountId: gmail.id,
-                senderName: "Netflix", senderAddress: "info@mailer.netflix.com",
-                subject: "New this week: shows we think you will love",
-                snippet: "Fresh titles just landed, including a new documentary series…",
-                body: "Hi there,\n\nNew titles just landed this week, including a new documentary series and two movies we think you will love.\n\nOpen Netflix to start watching.",
-                date: hoursAgo(30), isRead: false, isStarred: false
+                id: UUID(), accountId: egret.id,
+                senderName: "吴晓晓", senderAddress: "wuxiaoxiao@example.com",
+                subject: "旅行照片回来啦",
+                snippet: "照片在附件里，两张是在湖边拍的，落日特别好看……",
+                body: "你好呀：\n\n照片在附件里，两张是在湖边拍的，落日特别好看；还有一张是早市上拍的，摊主笑得特别开心。\n\n下次一起去！\n\n吴晓晓",
+                date: hoursAgo(13), isRead: false, isStarred: false
             ),
             MailMessage(
-                id: UUID(), accountId: outlook.id,
-                senderName: "LinkedIn", senderAddress: "notifications@linkedin.com",
-                subject: "You appeared in 5 searches this week",
-                snippet: "Your profile is getting noticed. See who has been viewing it…",
-                body: "Hi,\n\nYou appeared in 5 searches this week. Your profile is getting noticed by recruiters in your area.\n\nSee who has been viewing your profile.",
-                date: hoursAgo(33), isRead: true, isStarred: false
+                id: UUID(), accountId: morning.id,
+                senderName: "旅行手记", senderAddress: "digest@example.org",
+                subject: "本周精选：三条适合新手的徒步路线",
+                snippet: "这周整理了三条路线，都在两小时车程内，难度不高……",
+                body: "你好：\n\n这周整理了三条适合新手的徒步路线，都在两小时车程内，难度不高，沿途都有补给点。第一条最推荐，秋天去最好。\n\n旅行手记",
+                date: hoursAgo(15), isRead: false, isStarred: false
             ),
             MailMessage(
-                id: UUID(), accountId: qq.id,
-                senderName: "哔哩哔哩", senderAddress: "bilibili@bilibili.com",
-                subject: "您关注的 UP 主更新了新视频",
-                snippet: "您关注的 UP 主刚刚发布了新视频，快来看看吧……",
-                body: "亲爱的 B 站用户：\n\n您关注的 UP 主刚刚发布了新视频，标题是《三分钟看懂液态玻璃设计》，快来看看吧！",
-                date: hoursAgo(40), isRead: false, isStarred: true
+                id: UUID(), accountId: morning.id,
+                senderName: "郑一鸣", senderAddress: "zhengyiming@example.com",
+                subject: "周六踢球还缺一个人",
+                snippet: "这周六下午三点，老地方，还缺一个守门员，你来吗……",
+                body: "你好：\n\n这周六下午三点，老地方踢球，还缺一个守门员，你来吗？踢完一起去吃面，我请。\n\n郑一鸣",
+                date: hoursAgo(18), isRead: true, isStarred: false
             ),
             MailMessage(
-                id: UUID(), accountId: gmail.id,
-                senderName: "佐藤花", senderAddress: "hana.sato@example.jp",
-                subject: "旅行の写真を送ります",
-                snippet: "先週の京都旅行の写真を送ります。紅葉がとてもきれいでした……",
-                body: "おはようございます。\n\n先週の京都旅行の写真を送ります。紅葉がとてもきれいでしたので、ぜひ見てください。\n\nまた一緒に旅行に行きましょう。\n\n佐藤花",
-                date: hoursAgo(50), isRead: true, isStarred: false
+                id: UUID(), accountId: cloud.id,
+                senderName: "读书会", senderAddress: "newsletter@example.com",
+                subject: "本月书单：五本短篇小说",
+                snippet: "这个月我们读短篇小说，选了五本，每本都不厚……",
+                body: "你好：\n\n这个月我们读短篇小说，选了五本，每本都不厚，一周读一本刚刚好。第一本是《海边的客栈》，周五晚上一起聊。\n\n读书会",
+                date: hoursAgo(21), isRead: true, isStarred: false
             ),
             MailMessage(
-                id: UUID(), accountId: outlook.id,
-                senderName: "Amazon", senderAddress: "shipment-tracking@amazon.com",
-                subject: "Your order has shipped",
-                snippet: "Good news — your order has shipped and is on its way…",
-                body: "Hello,\n\nGood news — your order has shipped and is on its way to you. You can track your package from your Amazon account.\n\nThank you for shopping with us.",
-                date: hoursAgo(55), isRead: true, isStarred: false
+                id: UUID(), accountId: cloud.id,
+                senderName: "孙悦", senderAddress: "sunyue@example.org",
+                subject: "今天试做的食谱，超好吃",
+                snippet: "按你上次说的方法试了番茄炖牛腩，肉炖得特别烂……",
+                body: "你好呀：\n\n按你上次说的方法试了番茄炖牛腩，肉炖得特别烂，汤也浓。下次你来我家，我做给你吃，记得带米饭。\n\n孙悦",
+                date: hoursAgo(24), isRead: true, isStarred: false
             ),
             MailMessage(
-                id: UUID(), accountId: qq.id,
-                senderName: "12306", senderAddress: "12306@rails.cn",
-                subject: "购票成功通知：北京—巴中",
-                snippet: "您已成功购买一张火车票，出发时间 12 月 20 日……",
-                body: "尊敬的旅客：\n\n您已成功购买一张火车票：北京西—巴中，出发时间 12 月 20 日 08:00，请提前到站取票乘车。\n\n祝您旅途愉快！",
-                date: hoursAgo(70), isRead: false, isStarred: false
+                id: UUID(), accountId: egret.id,
+                senderName: "刘星", senderAddress: "liuxing@example.com",
+                subject: "老同学聚会定在下周六",
+                snippet: "聚会定在下周六晚上六点，地点还是老地方，能来吗……",
+                body: "你好：\n\n老同学聚会定在下周六晚上六点，地点还是老地方。好多人都说来，你也来吧，好久没见了。\n\n刘星",
+                date: hoursAgo(28), isRead: false, isStarred: false
             ),
             MailMessage(
-                id: UUID(), accountId: gmail.id,
-                senderName: "Google Drive", senderAddress: "drive-shares-noreply@google.com",
-                subject: "Someone shared a document with you",
-                snippet: "A colleague shared \"Q4 planning\" with you…",
-                body: "Hi,\n\nA colleague shared a document with you: \"Q4 planning\". You can open it in Google Drive and leave comments.\n\nBest regards,\nGoogle Drive",
-                date: hoursAgo(80), isRead: true, isStarred: false
+                id: UUID(), accountId: egret.id,
+                senderName: "社区公告", senderAddress: "alerts@example.org",
+                subject: "本周六小区停水通知",
+                snippet: "因管道检修，本周六上午 9 点至下午 3 点停水……",
+                body: "各位住户：\n\n因管道检修，本周六上午 9 点至下午 3 点停水，请提前储水。给您带来不便，敬请谅解。\n\n社区公告",
+                date: hoursAgo(31), isRead: false, isStarred: false
             ),
             MailMessage(
-                id: UUID(), accountId: outlook.id,
-                senderName: "Zoom", senderAddress: "no-reply@zoom.us",
-                subject: "Your meeting recording is ready",
-                snippet: "The recording for yesterday's team meeting is now available…",
-                body: "Hi,\n\nThe recording for yesterday's team meeting is now available. You can watch it or share the link with your team.\n\nThanks,\nZoom",
-                date: hoursAgo(90), isRead: true, isStarred: false
+                id: UUID(), accountId: morning.id,
+                senderName: "何佳怡", senderAddress: "hejiayi@example.com",
+                subject: "钢琴课调到周日上午",
+                snippet: "这周的钢琴课改到周日上午十点，老师说曲子练得不错……",
+                body: "你好：\n\n这周的钢琴课改到周日上午十点，老师说曲子练得不错，让你把第二段再顺两遍。别忘了带谱子。\n\n何佳怡",
+                date: hoursAgo(34), isRead: true, isStarred: false
             ),
             MailMessage(
-                id: UUID(), accountId: qq.id,
-                senderName: "美团", senderAddress: "meituan@meituan.com",
-                subject: "您的外卖已送达，祝您用餐愉快",
-                snippet: "您的订单已送达，本次消费 32.5 元，欢迎再次光临……",
-                body: "亲爱的用户：\n\n您的外卖已送达，本次消费 32.50 元，感谢您的使用，祝您用餐愉快！",
-                date: hoursAgo(100), isRead: true, isStarred: false
+                id: UUID(), accountId: egret.id,
+                senderName: "青云银行", senderAddress: "alerts@example.com",
+                subject: "你的月度账单已生成",
+                snippet: "本月账单已生成，共消费 1,286 元，明细请登录查看……",
+                body: "尊敬的客户：\n\n你的月度账单已生成，本月共消费 1,286 元，明细请登录查看。如有疑问，请致电客服。\n\n青云银行",
+                date: hoursAgo(39), isRead: true, isStarred: false
             ),
             MailMessage(
-                id: UUID(), accountId: gmail.id,
-                senderName: "Spotify", senderAddress: "no-reply@spotify.com",
-                subject: "Your 2026 Wrapped is here",
-                snippet: "Your year in music is ready — see your top artists and songs…",
-                body: "Hi,\n\nYour 2026 Wrapped is here. Your top artist this year, your most-played song and your total listening minutes are waiting for you.\n\nOpen Spotify to see your Wrapped.",
-                date: hoursAgo(110), isRead: false, isStarred: false
+                id: UUID(), accountId: cloud.id,
+                senderName: "方圆", senderAddress: "fangyuan@example.org",
+                subject: "搬家那天能来搭把手吗",
+                snippet: "下个月 5 号搬家，东西不多，就几个箱子和一张桌子……",
+                body: "你好：\n\n下个月 5 号搬家，东西不多，就几个箱子和一张桌子，两个人一趟就能搬完。中午我请你吃饭，地方你定。\n\n方圆",
+                date: hoursAgo(42), isRead: false, isStarred: false
             ),
             MailMessage(
-                id: UUID(), accountId: outlook.id,
-                senderName: "鈴木健一", senderAddress: "kenichi.suzuki@example.jp",
-                subject: "会議の日程変更のお知らせ",
-                snippet: "来週の会議の日程が変更になりましたので、お知らせします……",
-                body: "お世話になっております。\n\n来週の会議の日程が変更になりました。新しい日程は水曜日の午前10時です。ご確認ください。\n\n鈴木健一",
-                date: hoursAgo(130), isRead: true, isStarred: false
+                id: UUID(), accountId: egret.id,
+                senderName: "陆遥", senderAddress: "luyao@example.com",
+                subject: "摄影展的票给你留了一张",
+                snippet: "下个月的摄影展，我给你留了一张票，周六上午去看……",
+                body: "你好：\n\n下个月的摄影展，我给你留了一张票，周六上午去看，展上有几张拍星空的特别好。看完一起去吃午饭。\n\n陆遥",
+                date: hoursAgo(48), isRead: true, isStarred: true
             ),
             MailMessage(
-                id: UUID(), accountId: gmail.id,
-                senderName: "Duolingo", senderAddress: "hello@duolingo.com",
-                subject: "You are on a 30-day streak!",
-                snippet: "Amazing work! You have practiced for 30 days in a row…",
-                body: "Hi,\n\nAmazing work! You have practiced Japanese for 30 days in a row. Keep your streak alive with a quick lesson today.",
-                date: hoursAgo(150), isRead: true, isStarred: false
+                id: UUID(), accountId: morning.id,
+                senderName: "食谱周刊", senderAddress: "updates@example.org",
+                subject: "本周菜谱：三道快手菜",
+                snippet: "这周的三道菜都不超过二十分钟，适合下班回家做……",
+                body: "你好：\n\n这周的三道快手菜都不超过二十分钟，适合下班回家做：清炒时蔬、番茄炒蛋、凉拌黄瓜。做法都在正文里。\n\n食谱周刊",
+                date: hoursAgo(52), isRead: false, isStarred: false
             ),
             MailMessage(
-                id: UUID(), accountId: outlook.id,
-                senderName: "Dropbox", senderAddress: "no-reply@dropbox.com",
-                subject: "Your storage is almost full",
-                snippet: "You have used 90% of your Dropbox storage…",
-                body: "Hi,\n\nYou have used 90% of your Dropbox storage. Upgrade your plan or delete some files to free up space.\n\nThanks,\nThe Dropbox Team",
-                date: hoursAgo(160), isRead: true, isStarred: false
+                id: UUID(), accountId: morning.id,
+                senderName: "顾青", senderAddress: "guqing@example.com",
+                subject: "最近在看的几本书",
+                snippet: "最近看了三本书，一本讲城市历史，一本是散文集……",
+                body: "你好：\n\n最近看了三本书，一本讲城市历史，一本是散文集，还有一本是讲手艺人的。散文集最好看，借你。\n\n顾青",
+                date: hoursAgo(56), isRead: false, isStarred: false
+            ),
+            MailMessage(
+                id: UUID(), accountId: cloud.id,
+                senderName: "速达快递", senderAddress: "noreply@example.com",
+                subject: "你的包裹已送达",
+                snippet: "你的包裹已放在门口置物架上，取件码 4826……",
+                body: "你好：\n\n你的包裹已送达，放在门口置物架上，取件码 4826。如需帮助，请联系客服。\n\n速达快递",
+                date: hoursAgo(62), isRead: true, isStarred: false
+            ),
+            MailMessage(
+                id: UUID(), accountId: cloud.id,
+                senderName: "许诺", senderAddress: "xunuo@example.org",
+                subject: "周末志愿者活动报名",
+                snippet: "这周六上午去敬老院，名额还有三个，你报不报名……",
+                body: "你好：\n\n这周六上午去敬老院做志愿者，名额还有三个，你报不报名？主要是陪老人聊天，顺便帮忙打扫。\n\n许诺",
+                date: hoursAgo(66), isRead: true, isStarred: false
+            ),
+            MailMessage(
+                id: UUID(), accountId: egret.id,
+                senderName: "影音拾光", senderAddress: "mailer@example.org",
+                subject: "本周新片推荐",
+                snippet: "这周上了三部新片，一部纪录片，两部剧情片……",
+                body: "你好：\n\n这周上了三部新片，一部纪录片，两部剧情片。纪录片讲的是高原上的气象站，画面特别干净，推荐先看这部。\n\n影音拾光",
+                date: hoursAgo(74), isRead: false, isStarred: false
+            ),
+            MailMessage(
+                id: UUID(), accountId: egret.id,
+                senderName: "蒋文", senderAddress: "jiangwen@example.com",
+                subject: "健身打卡第 30 天",
+                snippet: "今天是连续打卡第 30 天，体重轻了两公斤，腰围小了一圈……",
+                body: "你好：\n\n今天是连续打卡第 30 天，体重轻了两公斤，腰围小了一圈。坚持果然有用，下个月继续。\n\n蒋文",
+                date: hoursAgo(78), isRead: true, isStarred: false
+            ),
+            MailMessage(
+                id: UUID(), accountId: morning.id,
+                senderName: "陶然", senderAddress: "taoran@example.com",
+                subject: "阳台的番茄熟了",
+                snippet: "阳台种的番茄熟了三个，又红又大，你要不要来尝尝……",
+                body: "你好呀：\n\n阳台种的番茄熟了三个，又红又大，你要不要来尝尝？再过一周，黄瓜也该熟了。\n\n陶然",
+                date: hoursAgo(90), isRead: false, isStarred: false
+            ),
+            MailMessage(
+                id: UUID(), accountId: egret.id,
+                senderName: "天气小站", senderAddress: "auto-weather@example.com",
+                subject: "明天降温，记得加衣服",
+                snippet: "明天白天最高 14 度，比今天低 6 度，早晚更凉……",
+                body: "你好：\n\n明天白天最高 14 度，比今天低 6 度，早晚更凉，出门记得加件衣服。周末会回暖。\n\n天气小站",
+                date: hoursAgo(96), isRead: true, isStarred: false
+            ),
+            MailMessage(
+                id: UUID(), accountId: cloud.id,
+                senderName: "王磊", senderAddress: "wanglei@example.com",
+                subject: "租房合同续签",
+                snippet: "合同下个月到期，房东说租金不变，续一年，你看行吗……",
+                body: "你好：\n\n租房合同下个月到期，房东说租金不变，续一年。我觉得可以续，你看行吗？行的话我就回复他了。\n\n王磊",
+                date: hoursAgo(104), isRead: true, isStarred: false
+            ),
+            MailMessage(
+                id: UUID(), accountId: egret.id,
+                senderName: "Alex Morgan", senderAddress: "alex@example.com",
+                subject: "Weekend hiking plan",
+                snippet: "The weather looks great this Saturday. Want to hike the north trail…",
+                body: "Hi,\n\nThe weather looks great this Saturday. Want to hike the north trail together? It takes about three hours and the view from the top is lovely.\n\nLet me know!\n\nAlex",
+                date: hoursAgo(120), isRead: false, isStarred: false
+            ),
+            MailMessage(
+                id: UUID(), accountId: morning.id,
+                senderName: "Sarah Chen", senderAddress: "sarah@example.org",
+                subject: "Book club this Friday",
+                snippet: "This Friday we are discussing the short story collection…",
+                body: "Hi,\n\nThis Friday we are discussing the short story collection. The meeting starts at 7 pm, and I will bring some snacks.\n\nSee you there!\n\nSarah",
+                date: hoursAgo(138), isRead: true, isStarred: false
+            ),
+            MailMessage(
+                id: UUID(), accountId: cloud.id,
+                senderName: "David Park", senderAddress: "david@example.com",
+                subject: "Project update and next steps",
+                snippet: "Here is where we are on the project: the draft is done…",
+                body: "Hi,\n\nHere is where we are on the project: the draft is done, and we are waiting for feedback on two sections. Next step is the review meeting on Monday.\n\nBest,\nDavid",
+                date: hoursAgo(156), isRead: true, isStarred: false
             ),
         ]
     }

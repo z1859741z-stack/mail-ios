@@ -7,6 +7,8 @@ struct AccountsView: View {
 
     @AppStorage("displayName") private var displayName = "伊森"
     @AppStorage("loadRemoteAvatars") private var loadRemoteAvatars = true
+    /// 演示模式（TASK-017）：默认开，只显示虚构邮件。
+    @AppStorage("demoMode") private var demoMode = true
     @State private var showAdd = false
     @State private var showSent = false
 
@@ -19,7 +21,7 @@ struct AccountsView: View {
 
                 Section("已添加账号") {
                     if store.accounts.isEmpty {
-                        Text("还没有添加账号，收件箱显示的是示例邮件。")
+                        Text("还没有添加账号，收件箱显示的是演示用的虚构邮件。")
                             .foregroundStyle(.secondary)
                     }
                     ForEach(store.accounts) { account in
@@ -40,6 +42,16 @@ struct AccountsView: View {
                 Section {
                     Button("添加账号") { showAdd = true }
                     Button("已发送") { showSent = true }
+                }
+
+                Section("演示模式") {
+                    Toggle("演示模式", isOn: $demoMode)
+                    Text("打开时收件箱只显示虚构的演示邮件，不读取真实邮件、不联网；关掉后才显示真实账号的邮件。切换不会删除任何真实数据。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .onChange(of: demoMode) {
+                    Task { await store.fetchInbox() }
                 }
 
                 Section("显示") {

@@ -7,6 +7,8 @@ struct MailAppApp: App {
     @State private var store: MailStore
 
     init() {
+        // 演示模式默认开（TASK-017，见 docs/design/SPEC.md「演示模式」）。
+        UserDefaults.standard.register(defaults: ["demoMode": true])
         let container = try! ModelContainer(for: StoredAccount.self, CachedMessage.self, SentMessage.self)
         self.container = container
         _store = State(initialValue: MailStore(container: container))

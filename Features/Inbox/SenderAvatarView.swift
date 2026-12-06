@@ -20,6 +20,9 @@ struct SenderAvatarView: View {
     var size: CGFloat = 44
 
     @AppStorage("loadRemoteAvatars") private var loadRemoteAvatars = true
+    /// 演示模式（TASK-017）：开着时不取远程头像，只显示首字母色块，
+    /// 不把虚构邮箱的 MD5 发给 Gravatar。
+    @AppStorage("demoMode") private var demoMode = true
     @State private var uiImage: UIImage?
 
     private static let memoryCache = NSCache<NSString, UIImage>()
@@ -72,6 +75,7 @@ struct SenderAvatarView: View {
     }
 
     private func load() async {
+        guard !demoMode else { return }
         guard loadRemoteAvatars else { return }
         let cleanEmail = email.trimmingCharacters(in: .whitespaces).lowercased()
         guard !cleanEmail.isEmpty else { return }
