@@ -36,7 +36,7 @@ status: review
 - 顺手起草 `tasks/TASK-008.md`（v3 分类，人 / 通知 / 推广，status: todo）。
 
 怎么验证的：
-- 编译已通过（附运行链接），真机未验证。
+- 编译已通过：PR #7 的 GitHub Actions 运行 https://github.com/z1859741z-stack/mail-ios/actions/runs/47670113899（结论 success；第一轮曾因 `guard session.start()` 缺 `return` 编译失败，已修、第二轮通过）。真机未验证。
 - 全仓 grep 确认：没有密码、授权码、token、client secret 写进代码、日志、SwiftData；`clientId` 是空占位符，token 只进 Keychain（`oauthAccessToken` / `oauthRefreshToken` / `oauthTokenExpiry`）。
 - 验收第一条“Outlook 真实账号能收能发”未验证：原因一是 Entra 应用还没注册（clientId 为空，登录页打不开）；原因二是没有真实 Outlook 账号可测、且本机是 Linux 没有 Xcode，真机流程（Microsoft 登录页 → 回调 → 收信 → 发信）须等 Hark 注册完应用、伊森真机装好后验证。
 - SwiftMail API 是按锁定提交 3b09f6e 的源码核实的：`IMAPServer.authenticateXOAUTH2(email:accessToken:)`、`setXOAUTH2AccessTokenProvider(email:accessTokenProvider:)`、`SMTPServer.authenticateXOAUTH2(email:accessToken:)` 都存在；SMTP 587 默认 `.automatic` 走 STARTTLS（SwiftMail 源码注释写明 Port 587: STARTTLS）。
