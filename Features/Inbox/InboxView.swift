@@ -600,7 +600,6 @@ struct InboxView: View {
                 .adaptiveGlass(in: Capsule())
                 .padding(.bottom, 96)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
-<<<<<<< HEAD
         } else if let error = store.archiveError {
             // 归档失败（TASK-008）：完成已回滚，只标了已读。
             Text(error)

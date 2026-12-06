@@ -1,4 +1,4 @@
-status: blocked
+status: doing
 
 # TASK-022 已读 / 星标状态同步到服务器（IMAP flags）
 
@@ -18,6 +18,8 @@ status: blocked
 - 不确定的地方写进汇报问 Hark，不要猜（失败回滚的提示文案、是否与 TASK-016 的同步冲突规则合并不由本任务定）。
 
 ## 汇报
+
+续做（2026-12-07 06:35 运行）：Hark 2026-12-07 05:20 更新 README「当前顺序」，写明「PR #14/#16 的 022/025 照常合并」，按此恢复 TASK-022：按编译器原话把追溯一致性改成 `@unchecked Sendable`（一个词），重推等 CI。若 CI 绿，按流程改 review、由下一轮合并。
 
 给 Hark：TASK-022 已按规则改 blocked、停手。下面两个 CI 失败和编译器给的下一步都在这里，等 Hark 定夺（或直接按第 2 条改一个词重推）。
 
