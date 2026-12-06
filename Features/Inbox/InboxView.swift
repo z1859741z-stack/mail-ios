@@ -73,9 +73,11 @@ struct InboxView: View {
     }
 
     /// 已处理：点过「完成」的邮件（TASK-008：内存 + 缓存，杀进程还在；
-    /// 服务器上已归档移出 INBOX）。
+    /// 服务器上已归档移出 INBOX）。按完成时间倒序（没完成时间就按发信时间）。
     private var doneMessages: [MailMessage] {
-        accountMessages.filter(\.isCompleted)
+        accountMessages
+            .filter(\.isCompleted)
+            .sorted { ($0.doneAt ?? $0.date) > ($1.doneAt ?? $1.date) }
     }
 
     /// 顶栏随列表上滑淡出（上滑 120pt 后完全透明）。

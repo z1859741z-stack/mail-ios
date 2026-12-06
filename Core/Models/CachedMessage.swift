@@ -22,6 +22,9 @@ final class CachedMessage {
     /// 已完成（TASK-008）：点过「完成」的邮件。新增 Bool 属性，
     /// 轻量迁移自动补 false，老库不用动。
     var isCompleted: Bool = false
+    /// 完成时间（TASK-008，顺带覆盖 TASK-026 的 doneAt 设计）：
+    /// 已处理 Tab 按它倒序排。新增可选属性，轻量迁移自动补 nil。
+    var doneAt: Date?
     /// IMAP UID（Int 存库，SwiftData 不支持 UInt32 属性）。
     var imapUID: Int
 
@@ -38,6 +41,7 @@ final class CachedMessage {
         self.isStarred = message.isStarred
         self.snoozedUntil = message.snoozedUntil
         self.isCompleted = message.isCompleted
+        self.doneAt = message.doneAt
         self.imapUID = message.imapUID.map(Int.init) ?? 0
     }
 
@@ -49,6 +53,7 @@ final class CachedMessage {
             date: date, isRead: isRead, isStarred: isStarred,
             snoozedUntil: snoozedUntil,
             isCompleted: isCompleted,
+            doneAt: doneAt,
             imapUID: imapUID > 0 ? UInt32(imapUID) : nil
         )
     }

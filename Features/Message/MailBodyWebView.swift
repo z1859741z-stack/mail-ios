@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WebKit
 
 /// 邮件正文的 WKWebView（TASK-008）：HTML 渲染 + 统一样式注入。

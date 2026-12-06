@@ -205,13 +205,16 @@ final class MailStore {
         guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
         messages[index].isRead = true
         messages[index].isCompleted = true
+        messages[index].doneAt = Date()
         if let row = fetchCachedMessage(id: message.id) {
             row.isRead = true
             row.isCompleted = true
+            row.doneAt = Date()
         } else {
             var copy = message
             copy.isRead = true
             copy.isCompleted = true
+            copy.doneAt = Date()
             context.insert(CachedMessage(message: copy))
         }
         try? context.save()
@@ -225,9 +228,11 @@ final class MailStore {
                 // 回滚完成，只留已读；归档失败不卡界面。
                 if let idx = messages.firstIndex(where: { $0.id == message.id }) {
                     messages[idx].isCompleted = false
+                    messages[idx].doneAt = nil
                 }
                 if let row = fetchCachedMessage(id: message.id) {
                     row.isCompleted = false
+                    row.doneAt = nil
                     try? context.save()
                 }
                 archiveError = Self.chineseError(error)
@@ -300,6 +305,31 @@ final class MailStore {
             }
         }
         if changed { try? context.save() }
+    }
+
+    /// 把缓存里的完成状态贴回刚拉到的邮件上，并把已归档（服务器已无）的
+    /// 完成邮件补回列表（TASK-008）：真实账号拉取是全新结构体，
+    /// 本地才有的完成状态不会跟着回来；归档后服务器不再返回这封邮件，
+    /// 不补回来已处理 Tab 同步后就空了。
+    /// 演示模式的虚构邮件也一样（TASK-025 的稍后同款做法）。
+    private func applyCachedCompletion(to list: inout [MailMessage]) {
+        let descriptor = FetchDescriptor<CachedMessage>(
+            predicate: #Predicate { $0.isCompleted == true }
+        )
+        let rows = (try? context.fetch(descriptor)) ?? []
+        guard !rows.isEmpty else { return }
+        var map: [UUID: CachedMessage] = [:]
+        for row in rows { map[row.id] = row }
+        for i in list.indices {
+            if let row = map[list[i].id] {
+                list[i].isCompleted = true
+                list[i].doneAt = row.doneAt
+            }
+        }
+        let existing = Set(list.map(\.id))
+        for row in rows where !existing.contains(row.id) {
+            list.append(row.asMailMessage)
+        }
     }
 
     /// 把缓存里的稍后时间贴回刚拉到的邮件上：真实账号拉取是全新结构体，
@@ -480,6 +510,7 @@ final class MailStore {
         messages.sort { $0.date > $1.date }
         cache(messages: new)
         applyCachedSnooze(to: &messages)
+        applyCachedCompletion(to: &messages)
         loadedPages += 1
         hasMorePages = page.perAccountCounts.contains { $0 >= Self.inboxPageSize }
         if let error = page.errors.first { lastSyncError = error }
@@ -500,6 +531,7 @@ final class MailStore {
             messages = ((try? await mockProvider.fetchInbox()) ?? [])
                 .filter { !deletedMockIds.contains($0.id) }
             applyCachedSnooze(to: &messages)
+        applyCachedCompletion(to: &messages)
             returnDueMessages()
             lastSyncError = nil
             loadedPages = 0
@@ -511,6 +543,7 @@ final class MailStore {
             messages = ((try? await mockProvider.fetchInbox()) ?? [])
                 .filter { !deletedMockIds.contains($0.id) }
             applyCachedSnooze(to: &messages)
+        applyCachedCompletion(to: &messages)
             returnDueMessages()
             lastSyncError = nil
             loadedPages = 0
@@ -524,6 +557,7 @@ final class MailStore {
             if !cached.isEmpty {
                 messages = cached
                 applyCachedSnooze(to: &messages)
+        applyCachedCompletion(to: &messages)
                 returnDueMessages()
             }
         }
@@ -545,6 +579,7 @@ final class MailStore {
         messages = merged
         cache(messages: merged)
         applyCachedSnooze(to: &messages)
+        applyCachedCompletion(to: &messages)
         returnDueMessages()
         lastSyncError = page.errors.isEmpty ? nil : page.errors.joined(separator: "；")
         loadedPages = 1
@@ -702,6 +737,7 @@ final class MailStore {
             // isCompleted 是 false，直接覆盖会把已存的完成冲掉；
             // 归档失败回滚只走 completeMessage 里的失败分支。
             if message.isCompleted { row.isCompleted = true }
+            if let doneAt = message.doneAt { row.doneAt = doneAt }
             row.imapUID = message.imapUID.map(Int.init) ?? 0
             if !message.snippet.isEmpty { row.snippet = message.snippet }
             if !message.body.isEmpty { row.body = message.body }
@@ -720,6 +756,7 @@ final class MailStore {
             isStarred: messages[index].isStarred,
             snoozedUntil: messages[index].snoozedUntil,
             isCompleted: messages[index].isCompleted,
+            doneAt: messages[index].doneAt,
             imapUID: messages[index].imapUID
         )
         if let row = fetchCachedMessage(id: id) {

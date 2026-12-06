@@ -1,6 +1,7 @@
 import SwiftUI
 import Translation
 import QuickLook
+import UIKit
 
 /// 存 TranslationSession 的容器。TranslationSession 本身不是 Sendable，
 /// 直接放 @State 里再传进 Task 会被 Swift 6 严格并发拦住；用一个
