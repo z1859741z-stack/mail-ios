@@ -180,6 +180,75 @@ final class MailStore {
         }
     }
 
+    // MARK: - 稍后（TASK-025：持久化 + 到点回收件箱）
+
+    /// 稍后：内存 + 缓存一起记稍后时间。演示/虚构邮件没有缓存行时也建一行
+    /// （只为存稍后时间，id 是 Mock 里写死的稳定 UUID），杀进程重进后
+    /// fetchInbox 再贴回来。不发起任何网络请求。
+    func deferMessage(_ message: MailMessage, until: Date) {
+        guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+        messages[index].snoozedUntil = until
+        if let row = fetchCachedMessage(id: message.id) {
+            row.snoozedUntil = until
+        } else {
+            var copy = message
+            copy.snoozedUntil = until
+            context.insert(CachedMessage(message: copy))
+        }
+        try? context.save()
+    }
+
+    /// 取消稍后：内存 + 缓存一起清掉稍后时间，邮件回到收件箱。
+    func cancelDefer(_ message: MailMessage) {
+        guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+        messages[index].snoozedUntil = nil
+        if let row = fetchCachedMessage(id: message.id) {
+            row.snoozedUntil = nil
+            try? context.save()
+        }
+    }
+
+    /// 到点的稍后回到收件箱：内存 + 缓存一起清掉已过期的稍后时间。
+    /// 启动、回前台、每次同步后都调一次，不连网。
+    func returnDueMessages() {
+        let now = Date()
+        for i in messages.indices {
+            if let until = messages[i].snoozedUntil, until <= now {
+                messages[i].snoozedUntil = nil
+            }
+        }
+        let descriptor = FetchDescriptor<CachedMessage>(
+            predicate: #Predicate { $0.snoozedUntil != nil }
+        )
+        let rows = (try? context.fetch(descriptor)) ?? []
+        var changed = false
+        for row in rows {
+            if let until = row.snoozedUntil, until <= now {
+                row.snoozedUntil = nil
+                changed = true
+            }
+        }
+        if changed { try? context.save() }
+    }
+
+    /// 把缓存里的稍后时间贴回刚拉到的邮件上：真实账号拉取是全新结构体，
+    /// 本地才有的稍后时间不会跟着回来；演示模式的虚构邮件也一样。
+    private func applyCachedSnooze(to list: inout [MailMessage]) {
+        let descriptor = FetchDescriptor<CachedMessage>(
+            predicate: #Predicate { $0.snoozedUntil != nil }
+        )
+        let rows = (try? context.fetch(descriptor)) ?? []
+        guard !rows.isEmpty else { return }
+        let map = Dictionary(
+            uniqueKeysWithValues: rows.compactMap { row in
+                row.snoozedUntil.map { (row.id, $0) }
+            }
+        )
+        for i in list.indices {
+            if let until = map[list[i].id] { list[i].snoozedUntil = until }
+        }
+    }
+
     // MARK: - 删除（TASK-014：本地先移出 + 5 秒撤销，超时后才提交到服务器）
 
     /// 删除：无确认框。本地先移出（真实邮件同时删缓存行），
@@ -201,6 +270,12 @@ final class MailStore {
             }
         } else {
             deletedMockIds.insert(message.id)
+            // 虚构邮件也可能因稍后建过缓存行（TASK-025），一起清掉，
+            // 免得杀进程重进后孤儿行还留着。
+            if let row = fetchCachedMessage(id: message.id) {
+                context.delete(row)
+                try? context.save()
+            }
         }
         pendingDeletion = message
         deletionTask = Task {
@@ -299,12 +374,16 @@ final class MailStore {
             // 本轮删掉的虚构邮件不再出现（deletedMockIds）。
             messages = ((try? await mockProvider.fetchInbox()) ?? [])
                 .filter { !deletedMockIds.contains($0.id) }
+            applyCachedSnooze(to: &messages)
+            returnDueMessages()
             lastSyncError = nil
             return
         }
         guard !accounts.isEmpty else {
             messages = ((try? await mockProvider.fetchInbox()) ?? [])
                 .filter { !deletedMockIds.contains($0.id) }
+            applyCachedSnooze(to: &messages)
+            returnDueMessages()
             lastSyncError = nil
             return
         }
@@ -333,6 +412,8 @@ final class MailStore {
             }
         }
         messages = all.sorted { $0.date > $1.date }
+        applyCachedSnooze(to: &messages)
+        returnDueMessages()
         lastSyncError = errors.isEmpty ? nil : errors.joined(separator: "；")
     }
 
@@ -385,6 +466,9 @@ final class MailStore {
             row.date = message.date
             row.isRead = message.isRead
             row.isStarred = message.isStarred
+            // 稍后时间只从有值的那边贴：刚拉取的新结构体里 snoozedUntil 是 nil，
+            // 直接覆盖会把已存的稍后时间冲掉；清稍后只走 cancelDefer / returnDueMessages。
+            if let until = message.snoozedUntil { row.snoozedUntil = until }
             row.imapUID = message.imapUID.map(Int.init) ?? 0
             if !message.snippet.isEmpty { row.snippet = message.snippet }
             if !message.body.isEmpty { row.body = message.body }
@@ -401,7 +485,9 @@ final class MailStore {
             senderName: messages[index].senderName, senderAddress: messages[index].senderAddress,
             subject: messages[index].subject, snippet: snippet, body: body,
             date: messages[index].date, isRead: messages[index].isRead,
-            isStarred: messages[index].isStarred, imapUID: messages[index].imapUID
+            isStarred: messages[index].isStarred,
+            snoozedUntil: messages[index].snoozedUntil,
+            imapUID: messages[index].imapUID
         )
         if let row = fetchCachedMessage(id: id) {
             row.body = body

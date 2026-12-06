@@ -16,6 +16,9 @@ final class CachedMessage {
     var date: Date
     var isRead: Bool
     var isStarred: Bool
+    /// 稍后时间（TASK-025）：nil 表示没稍后。SwiftData 新增可选属性，
+    /// 轻量迁移自动补 nil，老库不用动。
+    var snoozedUntil: Date?
     /// IMAP UID（Int 存库，SwiftData 不支持 UInt32 属性）。
     var imapUID: Int
 
@@ -30,6 +33,7 @@ final class CachedMessage {
         self.date = message.date
         self.isRead = message.isRead
         self.isStarred = message.isStarred
+        self.snoozedUntil = message.snoozedUntil
         self.imapUID = message.imapUID.map(Int.init) ?? 0
     }
 
@@ -39,6 +43,7 @@ final class CachedMessage {
             senderName: senderName, senderAddress: senderAddress,
             subject: subject, snippet: snippet, body: body,
             date: date, isRead: isRead, isStarred: isStarred,
+            snoozedUntil: snoozedUntil,
             imapUID: imapUID > 0 ? UInt32(imapUID) : nil
         )
     }
