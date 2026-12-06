@@ -22,6 +22,7 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/MailApp.app Payload/
+          test -f Payload/MailApp.app/Assets.car || { echo '缺 Assets.car：图标没编进去'; exit 1; }
           zip -qry MailApp-unsigned.ipa Payload
           ls -la MailApp-unsigned.ipa
       - uses: actions/upload-artifact@v4
