@@ -4,10 +4,11 @@
 自用 iOS 邮件客户端：统一收件箱管理 QQ 邮箱、Gmail、Outlook；iOS 26 原生液态玻璃；一键/自动翻译（设备端、离线、免费）。只给伊森自己用，侧载安装。
 
 ## 技术选型（已定）
-- 语言/UI：Swift 6 + SwiftUI，最低 iOS 26.0。液态玻璃只用系统原生组件（NavigationStack、TabView、toolbar、`.glassEffect`、`.buttonStyle(.glass)`），不自绘假玻璃。
+- 语言/UI：Swift 6 + SwiftUI，**最低 iOS 18.0**（伊森 2026-12-06 要求，日后可能上架 App Store）。iOS 26 上用原生液态玻璃（`.glassEffect`、`.buttonStyle(.glass)` 等），一律包在 `if #available(iOS 26, *)` 里，iOS 18–25 回退到 `.ultraThinMaterial` / `.borderedProminent`；统一封装成 `View.adaptiveGlass()`、`adaptiveGlassButtonStyle()` 之类的工具，别在各处散写判断。NavigationStack、TabView、toolbar 在 26 上自动是玻璃，不用管。
 - 工程：XcodeGen（`project.yml`），不提交 `.xcodeproj`。
 - 存储：SwiftData（邮件头、正文缓存、账号元数据）。密码/授权码/OAuth token 只进 Keychain，绝不进 SwiftData、日志、仓库。
-- 翻译：Apple Translation 框架（`TranslationSession` / `.translationTask`），设备端离线，不接任何在线翻译 API。
+- 翻译：Apple Translation 框架（`TranslationSession` / `.translationTask`，iOS 18 起可用），设备端离线，不接任何在线翻译 API。
+- 纯免费：不引入任何付费服务、付费 SDK 或需要付费账号的依赖。
 - 邮件协议：IMAP（收）+ SMTP（发）。库的选择在 TASK-002 评估后由 Hark 定，TASK-001 不引入任何第三方依赖。
 
 ## 目录
@@ -32,6 +33,7 @@ Resources/
 - v3：打磨：分类（人/通知/推广）、搜索、后台刷新、手势、小组件。
 
 ## 规矩
+- 不用 iOS 18 之后才有的 API，除非包在 `#available` 里并有回退。
 - `MailProvider` 协议隔离协议细节，UI 只依赖协议；没接真实账号前用 `MockMailProvider`。
 - 所有网络调用 async/await；主线程只做 UI。
 - 用户可见文字一律中文。
