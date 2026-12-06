@@ -1,7 +1,7 @@
 # 产品与交互规范（伊森 2026-12-07 定，所有界面任务以此为准）
 
 ## 目标
-自用 iPhone 邮件 App，真实收发（IMAP/SMTP 已通），QQ / Gmail / Outlook 统一收件箱。现阶段主线：界面简约美观、动画细腻，照 ref-inbox*.jpeg、ref-detail.jpeg 的样子做出自己的风格。
+自用 iPhone 邮件 App，真实收发（IMAP/SMTP 已通），QQ / Gmail / Outlook / 163 统一收件箱。现阶段主线：界面简约美观、动画细腻，照 ref-inbox*.jpeg、ref-detail.jpeg 的样子做出自己的风格。
 
 ## 页面（4 个）
 1. 收件箱：顶部小海鸥 + 问候 + 摘要行（来信/待读数）、分组「来信」「订阅」、邮件行。
