@@ -90,15 +90,23 @@ struct MessageDetailView: View {
     }
 
     private func translate() {
-        guard let translationSession = sessionHolder.session else { return }
         translationError = nil
-        Task {
+        // Task.detached：翻译在非隔离上下文里跑，TranslationSession 不经过
+        // 主线程中转，Swift 6 严格并发才放行；UI 更新用 MainActor.run 回主线程。
+        let text = bodyText
+        let holder = sessionHolder
+        Task.detached {
+            guard let session = holder.session else { return }
             do {
-                let response = try await translationSession.translate(bodyText)
-                translatedText = response.targetText
-                isShowingTranslation = true
+                let response = try await session.translate(text)
+                await MainActor.run {
+                    translatedText = response.targetText
+                    isShowingTranslation = true
+                }
             } catch {
-                translationError = "翻译失败：\(error.localizedDescription)"
+                await MainActor.run {
+                    translationError = "翻译失败：\(error.localizedDescription)"
+                }
             }
         }
     }
