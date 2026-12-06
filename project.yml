@@ -1,7 +1,7 @@
 name: MailApp
 options:
   deploymentTarget:
-    iOS: 18.0
+    iOS: 26.0
   swiftVersion: "6.0"
 packages:
   SwiftMail:
@@ -15,7 +15,7 @@ targets:
   MailApp:
     type: application
     platform: iOS
-    deploymentTarget: 18.0
+    deploymentTarget: 26.0
     sources:
       - path: App
       - path: Features
