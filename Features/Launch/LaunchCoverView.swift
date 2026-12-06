@@ -76,7 +76,8 @@ struct LaunchCoverView: View {
             // 静态停留时间：普通 0.3 秒；减弱动态效果时几乎立刻退场。
             let delay: Double = reduceMotion ? 0.1 : 0.3
             // 只抓 Binding 进 Task，不抓整个视图，Swift 6 下一定能编过。
-            let presented = isPresented
+            // 注意：`isPresented` 是 Bool，Binding 要写 `$isPresented` 才拿到。
+            let presented = $isPresented
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(Int(delay * 1000)))
                 withAnimation { presented.wrappedValue = false }
