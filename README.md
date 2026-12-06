@@ -8,6 +8,10 @@ iOS 邮件 App。
 
 Muse 每 20 分钟跑一次，只领编号最小的 `status: todo` 任务，改成 `doing` 推到 `muse/TASK-xxx` 分支，做完开 PR 到 main。
 
+**领之前先查**：远端已有 `muse/TASK-xxx` 分支或该任务的 PR 开着，就当它已被领，跳过（main 上状态要等 Hark 合并才变）。有 `review` 状态的 PR 没合并时，不领新任务，等 Hark 处理。
+
+Hark 合并时把状态改成 `done`；需要返工会在 PR 里留评论并把任务文件改回 `todo`，Muse 下次在同一分支上接着改。
+
 架构、CI 和 TASK-001 由 Hark 写。
 
 ## 规则
