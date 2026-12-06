@@ -23,6 +23,8 @@ struct InboxView: View {
     @Namespace private var zoomNamespace
 
     @State private var selectedAccountId: UUID?
+    /// 分类筛选（TASK-010）：人 / 通知 / 推广 / 全部，默认全部。
+    @State private var selectedCategory: MailCategory = .all
     @State private var selectedTab: MainTab = .inbox
     @State private var selectedMessage: MailMessage?
     @State private var showCompose = false
@@ -51,15 +53,34 @@ struct InboxView: View {
             .sorted { $0.date > $1.date }
     }
 
+    /// 已回复过的地址（TASK-010）：已发送记录的收件人，小写去重。
+    /// 通讯录暂无数据源，用它代替「发件人在通讯录/已回复过」里的
+    /// 后半句；没发过邮件时为空集，不影响默认分类。
+    private var repliedAddresses: Set<String> {
+        Set(store.sentMessages.flatMap { sent in
+            sent.toAddresses.split(separator: "、").map {
+                $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            }
+        })
+    }
+
+    /// 按分类筛过的邮件（TASK-010）：「全部」不过滤；其余只留
+    /// 该分类的。只影响列表显示，不动缓存和同步。
+    private var categoryMessages: [MailMessage] {
+        guard selectedCategory != .all else { return accountMessages }
+        let replied = repliedAddresses
+        return accountMessages.filter { $0.category(repliedAddresses: replied) == selectedCategory }
+    }
+
     /// 来信：真人发的（非订阅）。稍后和已完成的邮件不在收件箱里（SPEC：
     /// 收件箱是「未完成、未稍后」的邮件），到点后才回来。
     private var personalMessages: [MailMessage] {
-        accountMessages.filter { !$0.isSubscription && $0.snoozedUntil == nil && !$0.isCompleted }
+        categoryMessages.filter { !$0.isSubscription && $0.snoozedUntil == nil && !$0.isCompleted }
     }
 
     /// 订阅：通知/营销/Newsletter。稍后和已完成的同样不在收件箱里。
     private var subscriptionMessages: [MailMessage] {
-        accountMessages.filter { $0.isSubscription && $0.snoozedUntil == nil && !$0.isCompleted }
+        categoryMessages.filter { $0.isSubscription && $0.snoozedUntil == nil && !$0.isCompleted }
     }
 
     private var unreadCount: Int {
@@ -257,6 +278,14 @@ struct InboxView: View {
                     icon: "tray", title: "收件箱是空的",
                     subtitle: "新邮件到了会显示在这里"
                 )
+            } else if selectedCategory != .all,
+                      personalMessages.isEmpty && subscriptionMessages.isEmpty {
+                // 选了分类但该分类下没邮件（TASK-010）：中文空状态。
+                // 全部是已稍后/已完成的邮件时不在这里（仍按老样子不显示）。
+                EmptyStateView(
+                    icon: "tray", title: "这个分类下没有邮件",
+                    subtitle: "换个分类，或选「全部」看看"
+                )
             }
         }
         .listStyle(.plain)
@@ -278,6 +307,7 @@ struct InboxView: View {
             VStack(alignment: .leading, spacing: 14) {
                 topBar
                 greeting
+                categoryPicker
             }
             // 顶栏 + 问候区入场（TASK-019）：开屏退场后 0.06 秒淡入上移。
             .entranceAppear(appeared: entranceAppeared, delay: 0.06)
@@ -454,6 +484,18 @@ struct InboxView: View {
             .font(.subheadline)
             .foregroundStyle(.secondary)
         }
+        .padding(.horizontal, 16)
+    }
+
+    /// 分类切换（TASK-010）：人 / 通知 / 推广 / 全部，默认全部。
+    /// 在问候区下面，收件箱顶部；只影响列表显示。
+    private var categoryPicker: some View {
+        Picker("分类", selection: $selectedCategory) {
+            ForEach(MailCategory.allCases) { category in
+                Text(category.title).tag(category)
+            }
+        }
+        .pickerStyle(.segmented)
         .padding(.horizontal, 16)
     }
 
