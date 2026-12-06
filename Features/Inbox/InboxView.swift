@@ -578,8 +578,7 @@ struct InboxView: View {
     /// 显示轻提示。盖在 Tab 栏上方。
     @ViewBuilder
     private var deleteToast: some View {
-        if store.pendingDeletion != nil {
-            HStack(spacing: 12) {
+        if store.pendingDeletion != nil {            HStack(spacing: 12) {
                 Text("已删除")
                     .font(.subheadline)
                 Button("撤销") {
@@ -603,6 +602,15 @@ struct InboxView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         } else if let error = store.archiveError {
             // 归档失败（TASK-008）：完成已回滚，只标了已读。
+            Text(error)
+                .font(.subheadline)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .adaptiveGlass(in: Capsule())
+                .padding(.bottom, 96)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        } else if let error = store.flagError {
+            // 已读 / 星标同步失败（TASK-022）：与删除失败同一套轻提示。
             Text(error)
                 .font(.subheadline)
                 .padding(.horizontal, 16)

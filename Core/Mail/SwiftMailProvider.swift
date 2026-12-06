@@ -2,6 +2,16 @@ import CryptoKit
 import Foundation
 import SwiftMail
 
+/// SwiftMail 1.18.0 的 `StoreData.StoreType`（.add / .remove / .replace）没声明
+/// Sendable，传进 actor `IMAPServer` 的 `store` 会被 Swift 6 拦住
+/// （`sending 'operation' risks causing data races`）。
+/// 它只是三个无关联值的 case，跨 actor 传值是安全的，这里补一个追溯一致性。
+/// 注意：SwiftMail 钉住了提交 3b09f6e，若以后升级库版本自带了 Sendable，
+/// 这里会报重复一致性，到时删掉这段即可。
+/// 注意 2：追溯一致性必须写 `@unchecked`，写 `Sendable` 会被编译器拒
+/// （`conformance to 'Sendable' must occur in the same source file`）。
+extension StoreData.StoreType: @unchecked Sendable {}
+
 /// 真实 IMAP 收信（SwiftMail 1.18.0，Hark 2026-12-06 定）。
 /// QQ / Gmail / 163 走 993 隐式 TLS + 密码登录；Outlook 走 993 + OAuth2 XOAUTH2，
 /// token 过期自动刷新（OutlookTokenStore）。163 登录后发 IMAP ID 命令
@@ -151,8 +161,7 @@ actor SwiftMailProvider: MailProvider {
     /// 文件夹名按上面的角色映射取（QQ / Gmail / 163 各自的文件夹名），
     /// 映射不到时退到 SwiftMail 内置的 moveToTrash（SPECIAL-USE \Trash，兜底 "Trash"）。
     /// 服务器不支持 MOVE 时 SwiftMail 自动退到 COPY + 删原信 + EXPUNGE。
-    func moveToTrash(uid: UInt32) async throws {
-        guard let settings = Self.serverSettings(for: account.type) else {
+    func moveToTrash(uid: UInt32) async throws {        guard let settings = Self.serverSettings(for: account.type) else {
             throw RealMailError.unsupportedAccountType
         }
         let server = IMAPServer(host: settings.host, port: settings.port)
@@ -193,6 +202,28 @@ actor SwiftMailProvider: MailProvider {
                 throw RealMailError.noArchiveFolder
             }
             try await server.move(messages: UIDSet(UID(uid)), to: archive)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    /// 已读 / 星标同步到服务器（TASK-022）：给一封邮件加 / 去 flag。
+    /// SwiftMail 1.18.0（钉住的提交 3b09f6e）实测 API：
+    /// `server.store(flags:on:operation:)`，operation 是
+    /// `StoreData.StoreType`（.add / .remove / .replace），
+    /// flag 是 `Flag`（.seen / .flagged 等）。先 selectMailbox("INBOX")，
+    /// 与 moveToTrash 同一套路。
+    func setFlags(uid: UInt32, flags: [Flag], operation: StoreData.StoreType) async throws {
+        guard let settings = Self.serverSettings(for: account.type) else {
+            throw RealMailError.unsupportedAccountType
+        }
+        let server = IMAPServer(host: settings.host, port: settings.port)
+        do {
+            try await server.connect()
+            defer { Task { try? await server.logout() } }
+            try await login(server: server)
+            _ = try await server.selectMailbox("INBOX")
+            try await server.store(flags: flags, on: UIDSet(UID(uid)), operation: operation)
         } catch {
             throw Self.mapError(error)
         }
