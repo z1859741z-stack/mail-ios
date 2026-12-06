@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-025 稍后持久化：杀进程不丢，到点回收件箱
 
