@@ -32,6 +32,11 @@ struct InboxView: View {
     @State private var showDeferSheet = false
     /// 稍后 toast：刚稍后的邮件 + 时间，5 秒内可撤销（TASK-025）。
     @State private var snoozeToast: (message: MailMessage, until: Date)?
+    /// 搜索框输入（TASK-011）：绑 .searchable；真正用来过滤的是
+    /// 下面的防抖后文本，正在输入时不反复算结果。
+    @State private var searchText = ""
+    @State private var debouncedSearchText = ""
+    @State private var searchDebounceTask: Task<Void, Never>?
     @State private var headerOffset: CGFloat = 0
     @State private var headerBaseline: CGFloat?
     @State private var pullArmed = false
@@ -80,6 +85,48 @@ struct InboxView: View {
             .sorted { ($0.doneAt ?? $0.date) > ($1.doneAt ?? $1.date) }
     }
 
+    // MARK: - 搜索（TASK-011）
+
+    /// 防抖后的搜索词（去首尾空白）；空表示没在搜。
+    private var searchQuery: String {
+        debouncedSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 搜索结果：只在本地缓存（store.messages，SwiftData 的内存镜像）
+    /// 里找，不触发任何 IMAP 拉取；日期倒序。匹配主题、发件人名/地址、
+    /// 正文、摘要，中文按包含匹配，不区分大小写。
+    /// 注意：正文只在打开过详情（已下载进缓存）的邮件上有，没打开过的
+    /// 只靠主题/发件人/摘要命中；这是任务定的「只搜本地」范围。
+    private var searchResults: [MailMessage] {
+        let query = searchQuery
+        guard !query.isEmpty else { return [] }
+        return store.messages
+            .filter { Self.matchesSearch($0, query: query) }
+            .sorted { $0.date > $1.date }
+    }
+
+    /// 一封邮件是否命中搜索词：主题 / 发件人名 / 发件地址 / 正文 /
+    /// 摘要任一包含即命中。localizedCaseInsensitiveContains 对中文
+    /// 就是包含匹配，同时不区分英文大小写。
+    private static func matchesSearch(_ message: MailMessage, query: String) -> Bool {
+        message.subject.localizedCaseInsensitiveContains(query)
+            || message.senderName.localizedCaseInsensitiveContains(query)
+            || message.senderAddress.localizedCaseInsensitiveContains(query)
+            || message.body.localizedCaseInsensitiveContains(query)
+            || message.snippet.localizedCaseInsensitiveContains(query)
+    }
+
+    /// 输入防抖（TASK-011）：每敲一个字都重算结果会卡，停 0.2 秒
+    /// 没再输入才真正过滤；旧任务取消掉，只留最后一次。
+    private func debounceSearchText(_ newValue: String) {
+        searchDebounceTask?.cancel()
+        searchDebounceTask = Task {
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled else { return }
+            debouncedSearchText = newValue
+        }
+    }
+
     /// 顶栏随列表上滑淡出（上滑 120pt 后完全透明）。
     private var headerOpacity: Double {
         headerOffset >= 0 ? 1 : max(0, 1 + Double(headerOffset) / 120)
@@ -124,7 +171,7 @@ struct InboxView: View {
                 }
             }
             Tab(value: .search, role: .search) {
-                tabRoot { searchPlaceholder }
+                tabRoot { searchList }
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -743,18 +790,39 @@ struct InboxView: View {
         .rowEntrance(appeared: entranceAppeared, index: index)
     }
 
-    private var searchPlaceholder: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "magnifyingglass")
-                .font(.largeTitle)
-                .foregroundStyle(.secondary)
-            Text("搜索即将上线")
-                .font(.headline)
-            Text("搜索功能见 TASK-011，敬请期待。")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+    /// 搜索 Tab（TASK-011）：顶部搜索框（.searchable），只搜本地缓存，
+    /// 不触发 IMAP 拉取。没输入时给提示；有词无结果给中文空状态。
+    private var searchList: some View {
+        List {
+            Text("搜索")
+                .font(.title3)
+                .fontWeight(.semibold)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            if searchQuery.isEmpty {
+                EmptyStateView(
+                    icon: "magnifyingglass", title: "搜索邮件",
+                    subtitle: "输入主题、发件人或正文关键词，只搜已拉到本地的邮件"
+                )
+            } else if searchResults.isEmpty {
+                EmptyStateView(
+                    icon: "magnifyingglass", title: "没有找到相关邮件",
+                    subtitle: "换个关键词试试，或下拉收件箱同步更多邮件"
+                )
+            } else {
+                ForEach(Array(searchResults.enumerated()), id: \.element.id) { index, message in
+                    simpleRow(message, index: index, swipeStyle: .inbox)
+                }
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .searchable(text: $searchText, prompt: "搜索主题、发件人、正文")
+        .onChange(of: searchText) { _, newValue in
+            debounceSearchText(newValue)
+        }
     }
 }
 
