@@ -48,6 +48,7 @@ struct Account: Identifiable {
         self.color = color
         self.syncEnabled = syncEnabled
     }
+}
 
 extension Account {
     /// 从 SwiftData 的 StoredAccount 还原。放 extension 里，
