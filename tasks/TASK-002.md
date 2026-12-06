@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-002 最低系统降到 iOS 18，液态玻璃自适应
 
