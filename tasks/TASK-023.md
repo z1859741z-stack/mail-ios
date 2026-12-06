@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-023 开屏图标深色模式用深色版
 
