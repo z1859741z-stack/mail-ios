@@ -2,6 +2,14 @@ import CryptoKit
 import Foundation
 import SwiftMail
 
+/// SwiftMail 1.18.0 的 `StoreData.StoreType`（.add / .remove / .replace）没声明
+/// Sendable，传进 actor `IMAPServer` 的 `store` 会被 Swift 6 拦住
+/// （`sending 'operation' risks causing data races`）。
+/// 它只是三个无关联值的 case，跨 actor 传值是安全的，这里补一个追溯一致性。
+/// 注意：SwiftMail 钉住了提交 3b09f6e，若以后升级库版本自带了 Sendable，
+/// 这里会报重复一致性，到时删掉这段即可。
+extension StoreData.StoreType: Sendable {}
+
 /// 真实 IMAP 收信（SwiftMail 1.18.0，Hark 2026-12-06 定）。
 /// QQ / Gmail / 163 走 993 隐式 TLS + 密码登录；Outlook 走 993 + OAuth2 XOAUTH2，
 /// token 过期自动刷新（OutlookTokenStore）。163 登录后发 IMAP ID 命令
