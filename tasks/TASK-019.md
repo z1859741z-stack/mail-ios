@@ -1,18 +1,16 @@
 status: todo
+# TASK-019 开屏 + 入场动画（第 4 版，伊森 2026-12-07 02:52 批准）
 
-# TASK-019 v3 小组件：主屏幕 / 锁屏显示未读与最近邮件
+参考代码：docs/reference/launch/（.swift.txt，防止被编进工程）（另一个 AI 写的，只作参考，按下面改动后接入，不要原样照抄）。
+在 TASK-015 合并后做（要改根视图，别和 015 冲突）。
 
-背景：按 ARCHITECTURE.md 路线图 v3 打磨，小组件是最后一项。只用系统 WidgetKit，不加依赖。
+必须改：
+1. **大 bug**：`LaunchCoverView` 里 `.allowsHitTesting(!isPresented)` 写反了，开屏淡出后透明覆盖层会挡住全屏所有点击。改为 `.allowsHitTesting(isPresented)`。
+2. 图标别用 SF Symbol `envelope.fill`，用 App 自己的图标（新建 imageset 放图标图片，或复用 AppIcon 的 PNG），避免系统启动屏和开屏图标不一致闪一下。
+3. 停留时间 0.65 秒改为 0.3 秒；退场 0.45 秒保持；reduceMotion 时 0.1 秒。
+4. 底部 Tab 的入场动画去掉：底栏是系统原生 TabView，不能加偏移/缩放（REGRESSIONS 底栏规则）。
+5. 只在冷启动播一次；从后台回来不播。
+6. 根视图按现有工程合并，不要新建第二个 RootView，不碰 TabView 结构。
+7. 演示模式（TASK-017）下同样生效。
 
-## 要做
-1. 主屏幕小组件（中尺寸）：显示未读数 + 最近 3 封邮件（发件人 + 主题），点一封进对应邮件详情，点空白处进收件箱。
-2. 锁屏小组件（圆形/矩形）：只显示未读数。
-3. 小组件数据与主 App 共享：走 App Group（UserDefaults / SwiftData 共用容器），主 App 收信后刷新小组件（WidgetCenter）。
-4. 演示模式下小组件只显示虚构邮件的未读数和主题，不显示真实内容。
-5. CI 编译通过；不改界面样式、不加依赖。
-
-## 验收
-- 小组件能显示未读数和最近邮件，点按能进 App 对应位置。
-- 演示模式下不泄露真实邮件内容。
-- CI 绿。
-- 不确定的地方写进汇报问 Hark，不要猜（App Group ID、共享容器方案需 Hark 定）。
+其余（入场幅度 ≤6pt、0.985–1 缩放、行延迟 0.03 最多 12 行、问候区 0.06）照参考 README。
