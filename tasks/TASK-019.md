@@ -1,4 +1,4 @@
-status: review
+status: done
 # TASK-019 开屏 + 入场动画（第 4 版，伊森 2026-12-07 02:52 批准）
 
 参考代码：docs/reference/launch/（.swift.txt，防止被编进工程）（另一个 AI 写的，只作参考，按下面改动后接入，不要原样照抄）。
