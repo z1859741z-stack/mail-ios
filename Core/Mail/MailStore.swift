@@ -176,6 +176,15 @@ final class MailStore {
         messages.removeAll { $0.accountId == account.id }
     }
 
+    /// 同步开关（TASK-012）：改 StoredAccount 里的 syncEnabled 并重载
+    /// 账号与 provider；已缓存的邮件仍显示，只是不再拉取该账号。
+    func setSyncEnabled(_ account: Account, enabled: Bool) {
+        guard let stored = fetchStoredAccount(id: account.id) else { return }
+        stored.syncEnabled = enabled
+        try? context.save()
+        loadAccounts()
+    }
+
     /// 标已读：内存 + 缓存一起改；真实邮件后台把 \Seen 同步到服务器
     /// （TASK-022），失败回滚本地 + 轻提示。演示/示例邮件不同步
     /// （没有 imapUID 或没有真实 provider，自然跳过）。
@@ -631,6 +640,11 @@ final class MailStore {
         // 3. 合并：服务器为准；5 秒撤销窗口内的待删邮件不 resurrect
         //（本地待提交操作优先，见 ARCHITECTURE「冲突规则」）。
         var merged = page.messages.filter { $0.id != pendingDeletion?.id }
+        // 同步关掉的账号：不拉取，但把它的缓存并进来（TASK-012），
+        // 否则下面全量替换会让它已缓存的邮件从列表里消失。
+        for account in accounts where !account.syncEnabled {
+            merged.append(contentsOf: cachedMessages(accountId: account.id))
+        }
         merged.sort { $0.date > $1.date }
         messages = merged
         cache(messages: merged)
@@ -666,6 +680,8 @@ final class MailStore {
         var attempted = 0
         await withTaskGroup(of: (UUID, Result<[MailMessage], Error>).self) { group in
             for account in accounts {
+                // 同步关掉的账号不拉取（TASK-012）；已缓存的邮件仍在内存里显示。
+                guard account.syncEnabled else { continue }
                 guard let provider = realProviders[account.id] else { continue }
                 attempted += 1
                 group.addTask {

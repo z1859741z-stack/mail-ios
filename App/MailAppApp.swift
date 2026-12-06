@@ -33,6 +33,9 @@ struct MailAppApp: App {
 struct RootView: View {
     let store: MailStore
 
+    /// 外观（TASK-012）：设置页选的跟随系统/浅色/深色。
+    @AppStorage("appearance") private var appearance = AppAppearance.system
+
     /// true = 开屏覆盖层仍显示；退场时被 `LaunchCoverView` 翻成 false。
     @State private var coverPresented = true
 
@@ -42,5 +45,6 @@ struct RootView: View {
             // 覆盖层保留在层级里淡出，不要用 `if` 移除，否则退场动画会被裁掉。
             LaunchCoverView(isPresented: $coverPresented)
         }
+        .preferredColorScheme(appearance.colorScheme)
     }
 }

@@ -9,6 +9,9 @@ final class StoredAccount {
     var emailAddress: String
     var typeRaw: String
     var createdAt: Date
+    /// 同步开关（TASK-012）：默认开；关掉后不再拉取该账号，
+    /// 已缓存的邮件仍显示。SwiftData 轻量迁移自动补 true。
+    var syncEnabled: Bool = true
 
     init(id: UUID = UUID(), displayName: String, emailAddress: String, type: Account.AccountType, createdAt: Date = Date()) {
         self.id = id

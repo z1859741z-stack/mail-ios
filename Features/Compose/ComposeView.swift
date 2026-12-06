@@ -1,18 +1,32 @@
 import SwiftUI
 
-/// 写信：选发件账号，填收件人（多个用逗号隔开）、主题、正文，发送按钮
+/// 写信：选发件账号，填收件人（联系人联想、胶囊 token）、主题、正文，发送按钮
 /// 真的经 SMTP 发出去。发完在本地记一条已发送，服务器已发送箱同步以后再说。
+///
+/// TASK-012 打磨：收件人联想取自已收邮件的发件人（不读通讯录）；
+/// 草稿自动保存到 UserDefaults（发送成功后清除）；发送成功播纸飞机
+/// 上滑动画再退出；发送失败可重试；列表风格与收件箱一致。
 struct ComposeView: View {
     let store: MailStore
 
     @Environment(\.dismiss) private var dismiss
     @State private var selectedAccountId: UUID?
-    @State private var toText = ""
+    /// 收件人胶囊（TASK-012）。
+    @State private var recipients: [ComposeRecipient] = []
+    @State private var toInput = ""
     @State private var subject = ""
     @State private var bodyText = ""
     @State private var isSending = false
     @State private var errorMessage: String?
-    @State private var showSentConfirmation = false
+    /// 发送成功动画（TASK-012）：纸飞机上滑淡出，播完退出。
+    @State private var showSendAnimation = false
+    @State private var planeLifted = false
+    @State private var draftLoaded = false
+    @State private var saveDraftTask: Task<Void, Never>?
+
+    /// 草稿存 UserDefaults 的 key（TASK-012）：只存收件人/主题/正文/
+    /// 发件账号，不存凭据。
+    private static let draftKey = "composeDraft"
 
     private var selectedAccount: Account? {
         if let selectedAccountId {
@@ -21,65 +35,156 @@ struct ComposeView: View {
         return store.accounts.first
     }
 
+    /// 联系人联想（TASK-012）：已收邮件的发件人，按地址去重；
+    /// 按输入过滤（姓名/地址包含，不区分大小写），已加进胶囊的不再出现。
+    private var suggestions: [ComposeRecipient] {
+        let query = toInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return [] }
+        let added = Set(recipients.map { $0.address.lowercased() })
+        var seen: Set<String> = []
+        return store.messages.compactMap { message -> ComposeRecipient? in
+            let address = message.senderAddress.lowercased()
+            guard !address.isEmpty, !added.contains(address), seen.insert(address).inserted else {
+                return nil
+            }
+            return ComposeRecipient(name: message.senderName, address: message.senderAddress)
+        }
+        .filter {
+            $0.name.localizedCaseInsensitiveContains(query)
+                || $0.address.localizedCaseInsensitiveContains(query)
+        }
+        .prefix(5)
+        .map { $0 }
+    }
+
+    /// 发出去的收件人串：胶囊 + 还没来得及进胶囊的输入。
+    private var allRecipientAddresses: [String] {
+        var list = recipients.map(\.address)
+        let typed = toInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.isEmpty { list.append(typed) }
+        return list
+    }
+
     private var canSend: Bool {
         selectedAccount != nil
-            && !toText.trimmingCharacters(in: .whitespaces).isEmpty
+            && !allRecipientAddresses.isEmpty
             && !bodyText.trimmingCharacters(in: .whitespaces).isEmpty
             && !isSending
     }
 
+    private var hasContent: Bool {
+        !recipients.isEmpty || !toInput.isEmpty || !subject.isEmpty || !bodyText.isEmpty
+    }
+
     var body: some View {
         NavigationStack {
-            Form {
-                if store.accounts.isEmpty {
-                    Section {
-                        Text("还没有添加账号，请先去设置里添加 QQ 或 Gmail 账号。")
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    Section("发件账号") {
-                        Picker("发件账号", selection: $selectedAccountId) {
-                            Text("请选择").tag(UUID?.none)
-                            ForEach(store.accounts) { account in
-                                Text("\(account.displayName)（\(account.emailAddress)）")
-                                    .tag(UUID?.some(account.id))
+            ZStack {
+                ThemeBackgroundSpots()
+                List {
+                    if store.accounts.isEmpty {
+                        Section {
+                            Text("还没有添加账号，请先去设置里添加 QQ 或 Gmail 账号。")
+                                .foregroundStyle(.secondary)
+                        }
+                    } else {
+                        Section("发件账号") {
+                            Picker("发件账号", selection: $selectedAccountId) {
+                                Text("请选择").tag(UUID?.none)
+                                ForEach(store.accounts) { account in
+                                    Text("\(account.displayName)（\(account.emailAddress)）")
+                                        .tag(UUID?.some(account.id))
+                                }
                             }
                         }
                     }
-                }
 
-                Section {
-                    TextField("收件人（多个用逗号隔开）", text: $toText)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.emailAddress)
-                    TextField("主题", text: $subject)
-                }
-
-                Section {
-                    TextEditor(text: $bodyText)
-                        .frame(minHeight: 200)
-                }
-
-                if let errorMessage {
-                    Section {
-                        Text(errorMessage)
-                            .foregroundStyle(.red)
-                    }
-                }
-
-                Section {
-                    Button {
-                        Task { await send() }
-                    } label: {
-                        if isSending {
-                            ProgressView()
-                        } else {
-                            Text("发送")
+                    Section("收件人") {
+                        // 已选收件人胶囊（TASK-012）：点 × 移除。
+                        if !recipients.isEmpty {
+                            FlowLayout(spacing: 8) {
+                                ForEach(recipients) { recipient in
+                                    HStack(spacing: 4) {
+                                        Text(recipient.displayName)
+                                            .font(.subheadline)
+                                        Button {
+                                            recipients.removeAll { $0.id == recipient.id }
+                                        } label: {
+                                            Image(systemName: "xmark")
+                                                .font(.system(size: 10, weight: .bold))
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel("移除 \(recipient.displayName)")
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background {
+                                        Capsule().fill(Color.primary.opacity(0.10))
+                                    }
+                                }
+                            }
+                            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
+                        }
+                        TextField("输入姓名或邮箱，点联想添加", text: $toInput)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.emailAddress)
+                            .onSubmit { addTokenFromInput() }
+                        // 联想列表（TASK-012）：来自已收邮件的发件人。
+                        ForEach(suggestions) { contact in
+                            Button {
+                                addRecipient(contact)
+                            } label: {
+                                HStack {
+                                    Text(contact.name.isEmpty ? contact.address : contact.name)
+                                        .foregroundStyle(.primary)
+                                    Spacer()
+                                    Text(contact.address)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
                         }
                     }
-                    .disabled(!canSend)
+
+                    Section("主题") {
+                        TextField("主题", text: $subject)
+                    }
+
+                    Section("正文") {
+                        TextEditor(text: $bodyText)
+                            .frame(minHeight: 200)
+                    }
+
+                    if let errorMessage {
+                        Section {
+                            Text(errorMessage)
+                                .foregroundStyle(.red)
+                            Button("重试") {
+                                Task { await send() }
+                            }
+                        }
+                    }
+
+                    Section {
+                        Button {
+                            Task { await send() }
+                        } label: {
+                            HStack {
+                                Spacer()
+                                if isSending {
+                                    ProgressView()
+                                } else {
+                                    Text("发送")
+                                        .fontWeight(.semibold)
+                                }
+                                Spacer()
+                            }
+                        }
+                        .disabled(!canSend)
+                    }
                 }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
             }
             .navigationTitle("写信")
             .navigationBarTitleDisplayMode(.inline)
@@ -87,25 +192,187 @@ struct ComposeView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
                 }
+                if hasContent {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            discardDraft()
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .accessibilityLabel("丢弃草稿")
+                    }
+                }
             }
-            .alert("已发送", isPresented: $showSentConfirmation) {
-                Button("好") { dismiss() }
-            } message: {
-                Text("邮件已发出，可在已发送里查看。")
+            .overlay {
+                if showSendAnimation {
+                    Image(systemName: "paperplane.fill")
+                        .font(.system(size: 44))
+                        .foregroundStyle(.primary)
+                        .offset(y: planeLifted ? -280 : 0)
+                        .opacity(planeLifted ? 0 : 1)
+                        .onAppear {
+                            withAnimation(.easeInOut(duration: 0.7)) { planeLifted = true }
+                        }
+                }
             }
+            .onAppear { loadDraftIfNeeded() }
+            .onChange(of: recipients) { scheduleDraftSave() }
+            .onChange(of: toInput) { scheduleDraftSave() }
+            .onChange(of: subject) { scheduleDraftSave() }
+            .onChange(of: bodyText) { scheduleDraftSave() }
+            .onChange(of: selectedAccountId) { scheduleDraftSave() }
         }
     }
+
+    // MARK: - 收件人胶囊（TASK-012）
+
+    private func addRecipient(_ contact: ComposeRecipient) {
+        guard !recipients.contains(where: { $0.address.lowercased() == contact.address.lowercased() }) else {
+            toInput = ""
+            return
+        }
+        recipients.append(contact)
+        toInput = ""
+    }
+
+    /// 回车/提交时把输入框里的文字收进胶囊（须含 @，否则留在框里等用户改）。
+    private func addTokenFromInput() {
+        let typed = toInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard typed.contains("@") else { return }
+        addRecipient(ComposeRecipient(name: "", address: typed))
+    }
+
+    // MARK: - 草稿自动保存（TASK-012）
+
+    private struct Draft: Codable {
+        var recipients: [ComposeRecipient]
+        var subject: String
+        var body: String
+        var accountId: UUID?
+
+        var isEmpty: Bool { recipients.isEmpty && subject.isEmpty && body.isEmpty }
+    }
+
+    private func loadDraftIfNeeded() {
+        guard !draftLoaded else { return }
+        draftLoaded = true
+        guard let data = UserDefaults.standard.data(forKey: Self.draftKey),
+              let draft = try? JSONDecoder().decode(Draft.self, from: data),
+              !draft.isEmpty else { return }
+        recipients = draft.recipients
+        subject = draft.subject
+        bodyText = draft.body
+        if let accountId = draft.accountId,
+           store.accounts.contains(where: { $0.id == accountId }) {
+            selectedAccountId = accountId
+        }
+    }
+
+    /// 输入防抖 0.5 秒再存，免得每敲一个字都写一次 UserDefaults。
+    private func scheduleDraftSave() {
+        guard draftLoaded else { return }
+        saveDraftTask?.cancel()
+        saveDraftTask = Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            saveDraft()
+        }
+    }
+
+    private func saveDraft() {
+        let draft = Draft(
+            recipients: recipients, subject: subject, body: bodyText,
+            accountId: selectedAccountId
+        )
+        if draft.isEmpty {
+            UserDefaults.standard.removeObject(forKey: Self.draftKey)
+            return
+        }
+        if let data = try? JSONEncoder().encode(draft) {
+            UserDefaults.standard.set(data, forKey: Self.draftKey)
+        }
+    }
+
+    private func clearDraft() {
+        UserDefaults.standard.removeObject(forKey: Self.draftKey)
+    }
+
+    /// 丢弃草稿：清空所有栏位并删掉已存的草稿。
+    private func discardDraft() {
+        recipients = []
+        toInput = ""
+        subject = ""
+        bodyText = ""
+        errorMessage = nil
+        clearDraft()
+    }
+
+    // MARK: - 发送
 
     private func send() async {
         guard let account = selectedAccount else { return }
         isSending = true
         errorMessage = nil
+        let toText = allRecipientAddresses.joined(separator: ", ")
         if let error = await store.sendMail(from: account, toText: toText, subject: subject, body: bodyText) {
             errorMessage = error
             isSending = false
             return
         }
         isSending = false
-        showSentConfirmation = true
+        clearDraft()
+        // 纸飞机上滑动画（TASK-012）：播完退出，不再弹「已发送」框。
+        showSendAnimation = true
+        try? await Task.sleep(for: .milliseconds(750))
+        dismiss()
+    }
+}
+
+/// 收件人胶囊（TASK-012）：姓名 + 地址；存草稿时一起编进 JSON。
+private struct ComposeRecipient: Identifiable, Hashable, Codable {
+    var id = UUID()
+    var name: String
+    var address: String
+
+    var displayName: String { name.isEmpty ? address : name }
+}
+
+/// 自动换行的胶囊容器（TASK-012）：SwiftUI 没有内置 token 输入框，
+/// 胶囊用这个 Layout 排，输入框另起一行。
+private struct FlowLayout: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        layout(proposal: proposal, subviews: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let result = layout(proposal: proposal, subviews: subviews)
+        for (index, point) in result.points.enumerated() {
+            subviews[index].place(
+                at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y),
+                proposal: .unspecified
+            )
+        }
+    }
+
+    private func layout(proposal: ProposedViewSize, subviews: Subviews) -> (size: CGSize, points: [CGPoint]) {
+        let maxWidth = proposal.width ?? .infinity
+        var points: [CGPoint] = []
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > maxWidth {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            points.append(CGPoint(x: x, y: y))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+        return (CGSize(width: maxWidth, height: y + rowHeight), points)
     }
 }

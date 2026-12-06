@@ -23,9 +23,14 @@ extension View {
 }
 
 private struct EntranceModifier: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    /// App 内减弱动画开关（TASK-012，设置页）：与系统设置是「或」的关系，
+    /// 任一开着都直接显示终态。
+    @AppStorage("reduceMotion") private var appReduceMotion = false
     let appeared: Bool
     let delay: Double
+
+    private var reduceMotion: Bool { systemReduceMotion || appReduceMotion }
 
     func body(content: Content) -> some View {
         content
