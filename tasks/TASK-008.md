@@ -2,7 +2,7 @@ status: todo
 
 # TASK-008 邮件详情页改成伊森喜欢的款式（参考图 docs/design/ref-detail.jpeg）
 
-> 总规范见 docs/design/SPEC.md，冲突以 SPEC 为准。
+> 总规范见 docs/design/SPEC.md，冲突以 SPEC 为准。开工先建 Theme.swift 落地「设计令牌」一节（颜色/字号/尺寸/背景光斑），并把 TASK-007 已合并的收件箱也改用这些令牌。
 
 伊森 2026-12-07：QQ 登录已成功，但「内容显示、图片加载」要打磨。「照着模仿，做出自己的风格，内容显示、发件人头像、小细节小功能都要」。学布局和交互，不照抄。依赖 TASK-007 的头像组件。
 
