@@ -14,3 +14,4 @@ Muse 每个 PR 必须对照本清单自查；Hark 出包前逐条核对，真机
 | R7 | build 3 | 凌晨显示「早上好」 | 问候语没按时段 | 代码审查（TASK-014） |
 | R8 | build 3 | 海鸥压在文字上 | 布局 | 真机确认（TASK-014） |
 | R9 | build 3 | 顶栏平铺 QQ 等账号 | 没收成单胶囊菜单 | 代码审查（TASK-014） |
+| R10 | 参考代码 | 开屏覆盖层淡出后挡住全屏点击 | allowsHitTesting 写反 | ipa.yml：源码含 `allowsHitTesting(!isPresented)` 不出包；代码审查（TASK-019） |

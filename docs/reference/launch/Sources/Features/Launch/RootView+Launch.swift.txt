@@ -1,0 +1,24 @@
+import SwiftUI
+
+/// 根视图接入口示例：把开屏覆盖层叠在收件箱之上，
+/// 覆盖层退场时首页与列表分层入场。
+///
+/// 接入时把 `InboxView(store:)` 换成工程里现有的首页视图即可；
+/// `MailStore` 类型按现有工程保留，本动画不依赖它的内部实现。
+struct RootView: View {
+    let store: MailStore
+
+    /// true = 开屏覆盖层仍显示；退场时被 `LaunchCoverView` 翻成 false。
+    @State private var coverPresented = true
+
+    var body: some View {
+        ZStack {
+            // 首页整体轻入场（缩放 + 上移 + 透明度）。
+            InboxView(store: store)
+                .entranceAppear(appeared: !coverPresented)
+
+            // 覆盖层保留在层级里淡出，不要用 `if` 移除，否则退场动画会被裁掉。
+            LaunchCoverView(isPresented: $coverPresented)
+        }
+    }
+}

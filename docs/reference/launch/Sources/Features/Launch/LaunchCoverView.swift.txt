@@ -1,0 +1,75 @@
+import SwiftUI
+
+/// 开屏覆盖层（iOS 26，自用邮件 App）。
+///
+/// 设计：纯色系统底色 + 径向柔光托住渐变圆角图标；不转圈、不显示标题文字、
+/// 退出只做透明度 + 极轻收缩。`reduceMotion` 开启时跳过停留与缩放，直接淡出。
+///
+/// 用法：放在根视图 ZStack 最上层，不要用 `if` 移除本视图——让它淡出后保持
+/// 透明度 0，避免退场动画被裁掉。`isPresented` 翻成 false 即触发退场。
+struct LaunchCoverView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Binding var isPresented: Bool
+
+    /// 图标背后柔光（对应 HTML 原型里的 radial glow）。
+    private var glow: some View {
+        RadialGradient(
+            colors: [
+                Color(red: 125 / 255, green: 176 / 255, blue: 214 / 255).opacity(0.35),
+                Color.clear
+            ],
+            center: .center,
+            startRadius: 0,
+            endRadius: 130
+        )
+    }
+
+    /// 渐变圆角图标块（SF Symbol，不要用 emoji）。
+    private var iconTile: some View {
+        Image(systemName: "envelope.fill")
+            .font(.system(size: 38, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 92, height: 92)
+            .background(
+                LinearGradient(
+                    colors: [
+                        Color(red: 43 / 255, green: 78 / 255, blue: 122 / 255),
+                        Color(red: 31 / 255, green: 58 / 255, blue: 95 / 255)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .shadow(
+                color: Color(red: 31 / 255, green: 58 / 255, blue: 95 / 255).opacity(0.32),
+                radius: 18,
+                x: 0,
+                y: 12
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(.white.opacity(0.18), lineWidth: 1)
+            )
+    }
+
+    var body: some View {
+        ZStack {
+            Color(.systemBackground)
+                .ignoresSafeArea()
+            glow
+            iconTile
+        }
+        .allowsHitTesting(!isPresented)
+        .opacity(isPresented ? 1 : 0)
+        .scaleEffect(reduceMotion ? 1 : (isPresented ? 1 : 0.98))
+        .animation(.easeOut(duration: 0.45), value: isPresented)
+        .onAppear {
+            // 静态停留时间：普通 0.65 秒；减弱动态效果时几乎立刻退场。
+            let delay: Double = reduceMotion ? 0.1 : 0.65
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                withAnimation { isPresented = false }
+            }
+        }
+    }
+}

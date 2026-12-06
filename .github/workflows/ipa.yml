@@ -29,6 +29,7 @@ jobs:
           [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' $P 2>/dev/null)" = "邮箱" ] || fail "R3 显示名不是 邮箱"
           [ "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' $P 2>/dev/null)" = "26.0" ] || fail "R5 最低版本不是 iOS 26"
           ! grep -rq "InboxTabBar" --include=*.swift App Core Features || fail "R4 还在用自绘底栏 InboxTabBar"
+          ! grep -rq "allowsHitTesting(!isPresented)" --include=*.swift App Core Features || fail "R10 开屏覆盖层 allowsHitTesting 写反"
           grep -rq "tabBarMinimizeBehavior" --include=*.swift App Core Features || fail "R4 没用原生 tabBarMinimizeBehavior"
           grep -rq "demoMode" --include=*.swift App Core Features || fail "R6 没有演示模式"
           zip -qry MailApp-unsigned.ipa Payload
