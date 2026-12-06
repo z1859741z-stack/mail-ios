@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-004 v1 SMTP 发信：QQ + Gmail
 
