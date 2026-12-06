@@ -61,7 +61,7 @@ struct InboxView: View {
                 .padding()
             }
             .sheet(isPresented: $showCompose) {
-                ComposeView()
+                ComposeView(store: store)
             }
             .task {
                 await store.fetchInbox()

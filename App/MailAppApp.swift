@@ -7,7 +7,7 @@ struct MailAppApp: App {
     @State private var store: MailStore
 
     init() {
-        let container = try! ModelContainer(for: StoredAccount.self, CachedMessage.self)
+        let container = try! ModelContainer(for: StoredAccount.self, CachedMessage.self, SentMessage.self)
         self.container = container
         _store = State(initialValue: MailStore(container: container))
     }
@@ -30,11 +30,7 @@ struct RootView: View {
                 InboxView(store: store)
             }
             Tab("已发送", systemImage: "paperplane") {
-                NavigationStack {
-                    Text("已发送（占位）")
-                        .foregroundStyle(.secondary)
-                        .navigationTitle("已发送")
-                }
+                SentView(store: store)
             }
             Tab("设置", systemImage: "gear") {
                 AccountsView(store: store)

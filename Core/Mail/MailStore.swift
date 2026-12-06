@@ -19,6 +19,8 @@ final class MailStore {
         accounts.isEmpty ? mockProvider.accounts : accounts
     }
     var messages: [MailMessage] = []
+    /// 已发送的本地记录，按时间倒序。
+    var sentMessages: [SentMessage] = []
     /// 最近一次同步的中文错误；nil 表示没错。
     var lastSyncError: String?
     var isLoading = false
@@ -26,6 +28,7 @@ final class MailStore {
     init(container: ModelContainer) {
         self.container = container
         loadAccounts()
+        loadSent()
     }
 
     // MARK: - 账号
@@ -91,6 +94,40 @@ final class MailStore {
         try? KeychainStore.deleteAll(accountId: account.id)
         loadAccounts()
         messages.removeAll { $0.accountId == account.id }
+    }
+
+    // MARK: - 发信
+
+    /// 发一封邮件。返回 nil 表示成功，否则是中文错误。
+    /// 成功后在本地记一条已发送（服务器已发送箱同步以后再说）。
+    func sendMail(from account: Account, toText: String, subject: String, body: String) async -> String? {
+        let recipients = toText
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard !recipients.isEmpty else {
+            return "请先填写收件人"
+        }
+        do {
+            try await SwiftMailSender.send(from: account, to: recipients, subject: subject, body: body)
+        } catch {
+            return Self.chineseError(error)
+        }
+        context.insert(SentMessage(
+            accountId: account.id,
+            fromAddress: account.emailAddress,
+            toAddresses: recipients,
+            subject: subject,
+            body: body
+        ))
+        try? context.save()
+        loadSent()
+        return nil
+    }
+
+    func loadSent() {
+        let descriptor = FetchDescriptor<SentMessage>(sortBy: [SortDescriptor(\.date, order: .reverse)])
+        sentMessages = (try? context.fetch(descriptor)) ?? []
     }
 
     // MARK: - 收件箱
@@ -224,6 +261,9 @@ final class MailStore {
     static func chineseError(_ error: Error) -> String {
         if let real = error as? SwiftMailProvider.RealMailError {
             return real.localizedDescription
+        }
+        if error is SwiftMailSender.SendError {
+            return error.localizedDescription
         }
         let text = error.localizedDescription.lowercased()
         if text.contains("auth") || text.contains("login") || text.contains("credential")
