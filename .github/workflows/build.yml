@@ -1,7 +1,6 @@
 name: build
 on:
   pull_request:
-    paths-ignore: ['tasks/**', '*.md']
   workflow_dispatch:
 concurrency:
   group: build-${{ github.ref }}
