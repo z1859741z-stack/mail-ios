@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-070 v2 收尾：全屏对稿复查 + 样式统一
 
