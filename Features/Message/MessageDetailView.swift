@@ -170,18 +170,24 @@ struct MessageDetailView: View {
         ) { session in
             sessionHolder.session = session
         }
-        .sheet(isPresented: $showSnoozeSheet) {
-            SnoozeSheet(
-                message: message,
-                onPick: { _, until in
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    store.deferMessage(message, until: until)
-                    showSnoozeSheet = false
-                    dismiss()
-                },
-                onCancel: { showSnoozeSheet = false }
-            )
+        // 稍后弹层（TASK-067，v2 Snooze 稿）：浮起面板自带遮罩，
+        // 用 .overlay 不用 .sheet（见 SnoozeSheet）。
+        .overlay {
+            if showSnoozeSheet {
+                SnoozeSheet(
+                    message: message,
+                    onPick: { _, until in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        store.deferMessage(message, until: until)
+                        showSnoozeSheet = false
+                        dismiss()
+                    },
+                    onCancel: { showSnoozeSheet = false }
+                )
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
+        .animation(.easeOut(duration: 0.25), value: showSnoozeSheet)
         .quickLookPreview($previewURL)
         .onDisappear {
             // TASK-042：详情页退出时统一删本页写过的附件临时文件

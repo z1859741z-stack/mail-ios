@@ -16,6 +16,10 @@ struct MailMessage: Identifiable, Hashable {
     /// 稍后时间（TASK-025）：nil 表示没稍后；到点后清掉，回到收件箱。
     /// 只存本地，不同步到服务器（IMAP 没有标准稍后字段）。
     var snoozedUntil: Date?
+    /// 稍后回流时间（TASK-067，v2 Snooze 稿）：到点回到收件箱时记下
+    /// 回来的时间，收件箱行标「稍后回来」并排到组顶；点开详情后清掉。
+    /// 只存本地缓存，不同步到服务器。
+    var snoozedReturnedAt: Date?
     /// 已完成（TASK-008）：点过「完成」的邮件。只存本地缓存，
     /// 服务器上对应的是「已移出 INBOX」（归档）；失败回滚时清掉。
     var isCompleted: Bool
@@ -39,6 +43,7 @@ struct MailMessage: Identifiable, Hashable {
         subject: String, snippet: String, body: String,
         date: Date, isRead: Bool, isStarred: Bool,
         snoozedUntil: Date? = nil,
+        snoozedReturnedAt: Date? = nil,
         isCompleted: Bool = false,
         doneAt: Date? = nil,
         hasListUnsubscribe: Bool = false,
@@ -57,6 +62,7 @@ struct MailMessage: Identifiable, Hashable {
         self.isRead = isRead
         self.isStarred = isStarred
         self.snoozedUntil = snoozedUntil
+        self.snoozedReturnedAt = snoozedReturnedAt
         self.isCompleted = isCompleted
         self.doneAt = doneAt
         self.hasListUnsubscribe = hasListUnsubscribe
