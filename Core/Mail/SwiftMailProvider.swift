@@ -277,7 +277,11 @@ actor SwiftMailProvider: MailProvider {
             let start = max(1, end - pageSize + 1)
             let range = SequenceNumber(UInt32(start))...SequenceNumber(UInt32(end))
             let infos = try await server.fetchMessageInfos(
-                sequenceRange: range, options: .slim
+                sequenceRange: range, options: .slim,
+                // TASK-037：顺带取 List-Unsubscribe 头（BODY.PEEK[HEADER.FIELDS]，
+                // 不标已读；SwiftMail 文档：每封约 200 字节），用来判订阅。
+                // 只取这一个头，不取 List-ID / Auto-Submitted 等。
+                headerFields: ["List-Unsubscribe"]
             )
             var result: [MailMessage] = []
             for info in infos {
@@ -515,6 +519,10 @@ actor SwiftMailProvider: MailProvider {
     static func mailMessage(from info: MessageInfo, accountId: UUID) -> MailMessage {
         let uid = info.uid?.value ?? 0
         let (senderName, senderAddress) = splitAddress(info.from)
+        // TASK-037：SwiftMail 把额外头存进 additionalFields，键是小写；
+        // 有 List-Unsubscribe 头（值非空）即订阅信号。
+        let listUnsubscribe = info.additionalFields?["list-unsubscribe"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         return MailMessage(
             id: deterministicId(accountId: accountId, uid: uid),
             accountId: accountId,
@@ -526,6 +534,7 @@ actor SwiftMailProvider: MailProvider {
             date: info.date ?? info.internalDate ?? Date(),
             isRead: info.flags.contains(.seen),
             isStarred: info.flags.contains(.flagged),
+            hasListUnsubscribe: listUnsubscribe.map { !$0.isEmpty } ?? false,
             imapUID: uid > 0 ? uid : nil
         )
     }

@@ -23,15 +23,14 @@ enum MailCategory: String, CaseIterable, Identifiable {
 
 /// 邮件分类启发式（本地规则，不调服务器接口）。
 ///
-/// 目前只有「订阅」判定：发件人地址像群发/通知类地址时算订阅，
-/// 其余算来信（真人发的）。注意：协议层目前只取信封信息，
-/// 不取 `List-Unsubscribe` / `List-Id` 头，所以头判定暂无数据来源；
-/// 要按头判定，需协议层先取头（以后任务再做）。
+/// 「订阅」判定有两个信号，任一命中即订阅：发件人地址像群发/通知类
+/// 地址，或带 `List-Unsubscribe` 头（TASK-037：列表拉取时随信封一起
+/// 取，见 `SwiftMailProvider.fetchInboxPage`；没有该头的按老规则）。
 extension MailMessage {
 
     /// 是否订阅类邮件（通知/营销/Newsletter）。
     var isSubscription: Bool {
-        Self.isSubscriptionSender(senderAddress)
+        hasListUnsubscribe || Self.isSubscriptionSender(senderAddress)
     }
 
     /// 按发件人地址判定：本地部分像群发地址即订阅。
@@ -67,7 +66,10 @@ extension MailMessage {
     /// 3. 发件本地部分像系统通知（noreply、notify、verify…）→ 通知。
     /// 4. 发件域名是银行、运营商、电商订单/物流、系统通知类 → 通知。
     /// 5. 其余群发地址（isSubscriptionSender）→ 推广。
-    /// 6. 都不命中 → 人（默认归人，别把正常邮件扔进推广）。
+    /// 6. 带 List-Unsubscribe 头 → 推广（TASK-037：放最后，只提拔
+    ///    之前都没命中的邮件；银行/运营商通知即使带退订头也仍是通知，
+    ///    已回复过的地址仍是人，别把正常邮件扔进推广）。
+    /// 7. 都不命中 → 人（默认归人，别把正常邮件扔进推广）。
     func category(repliedAddresses: Set<String>) -> MailCategory {
         let address = senderAddress.lowercased()
         if repliedAddresses.contains(address) { return .personal }
@@ -78,6 +80,7 @@ extension MailMessage {
         if Self.isNotificationLocalPart(local) { return .notification }
         if Self.isNotificationDomain(domain) { return .notification }
         if Self.isSubscriptionSender(senderAddress) { return .promotion }
+        if hasListUnsubscribe { return .promotion }
         return .personal
     }
 

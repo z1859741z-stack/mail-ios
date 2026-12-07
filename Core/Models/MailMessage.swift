@@ -22,6 +22,11 @@ struct MailMessage: Identifiable, Hashable {
     /// 完成时间（TASK-008，顺带覆盖 TASK-026 的 doneAt 设计）：
     /// 已处理 Tab 按它倒序排；nil 表示没完成过。
     var doneAt: Date?
+    /// 是否带 List-Unsubscribe 头（TASK-037）：有该头的邮件基本是
+    /// 订阅/营销类。只在内存里，列表拉取时随信封一起取
+    ///（`.slim` + `headerFields: ["List-Unsubscribe"]`），
+    /// 缓存（CachedMessage）不存它，下次同步重新取。
+    var hasListUnsubscribe: Bool
     let imapUID: UInt32?
 
     init(
@@ -32,6 +37,7 @@ struct MailMessage: Identifiable, Hashable {
         snoozedUntil: Date? = nil,
         isCompleted: Bool = false,
         doneAt: Date? = nil,
+        hasListUnsubscribe: Bool = false,
         imapUID: UInt32? = nil
     ) {
         self.id = id
@@ -47,6 +53,7 @@ struct MailMessage: Identifiable, Hashable {
         self.snoozedUntil = snoozedUntil
         self.isCompleted = isCompleted
         self.doneAt = doneAt
+        self.hasListUnsubscribe = hasListUnsubscribe
         self.imapUID = imapUID
     }
 }
