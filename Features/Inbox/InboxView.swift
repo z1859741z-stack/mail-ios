@@ -626,7 +626,7 @@ struct InboxView: View {
             rowContent(message)
                 .matchedTransitionSource(id: message.id, in: zoomNamespace)
         }
-        .buttonStyle(PressScaleButtonStyle())
+        .buttonStyle(PressFadeButtonStyle())
         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
@@ -878,7 +878,7 @@ struct InboxView: View {
                 }
             }
         }
-        .buttonStyle(PressScaleButtonStyle())
+        .buttonStyle(PressFadeButtonStyle())
         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
@@ -1001,11 +1001,12 @@ private struct HeaderOffsetKey: PreferenceKey {
     }
 }
 
-/// 点按压缩放 0.98 的按钮样式（行点按反馈）。
-private struct PressScaleButtonStyle: ButtonStyle {
+/// 点按变淡（透明度 0.6，SPEC 设计令牌）的按钮样式（行点按反馈，TASK-046）。
+/// 之前是按下缩放 0.98，和 SPEC「按压透明度 0.6」不一致；缩放已去掉，只留变淡。
+private struct PressFadeButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
+            .opacity(configuration.isPressed ? 0.6 : 1.0)
             .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
     }
 }
