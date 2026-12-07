@@ -187,7 +187,7 @@ struct InboxView: View {
                         title: "已处理", messages: doneMessages,
                         emptyIcon: "checkmark.square", emptyTitle: "还没有已处理的邮件",
                         emptySubtitle: "右滑一封邮件，点「完成」就归到这里",
-                        swipeStyle: .inbox
+                        swipeStyle: .done
                     )
                 }
             }
@@ -551,6 +551,8 @@ struct InboxView: View {
     private enum RowSwipe {
         case inbox
         case deferred
+        /// 已处理 Tab：左滑是「取消完成」，不是「完成」（TASK-026）。
+        case done
     }
 
     private func messageRow(_ message: MailMessage, index: Int) -> some View {
@@ -644,6 +646,13 @@ struct InboxView: View {
     private func markDone(_ message: MailMessage) {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         store.completeMessage(message)
+    }
+
+    /// 取消完成（TASK-026）：已处理 Tab 里本地完成的邮件回收件箱，
+    /// 只对演示/示例邮件有效，见 store.cancelDone。
+    private func cancelDone(_ message: MailMessage) {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        store.cancelDone(message)
     }
 
     /// 稍后：打开时间选择（TASK-025），选完才写缓存。
@@ -834,12 +843,26 @@ struct InboxView: View {
             .tint(.starGold)
         }
         .swipeActions(edge: .leading, allowsFullSwipe: false) {
-            Button {
-                markDone(message)
-            } label: {
-                Label("完成", systemImage: "checkmark")
+            if swipeStyle == .done {
+                // 已处理 Tab：本地完成的邮件（演示/示例，没有 imapUID）
+                // 可以取消完成回收件箱；真实已归档的没有可做的操作
+                // （移回要等 Hark 定方案，见 store.cancelDone），不给左滑。
+                if message.imapUID == nil {
+                    Button {
+                        cancelDone(message)
+                    } label: {
+                        Label("取消完成", systemImage: "checkmark.circle.badge.xmark")
+                    }
+                    .tint(.doneGray)
+                }
+            } else {
+                Button {
+                    markDone(message)
+                } label: {
+                    Label("完成", systemImage: "checkmark")
+                }
+                .tint(.doneGray)
             }
-            .tint(.doneGray)
         }
         .transition(.move(edge: .top).combined(with: .opacity))
         // 入场动画（TASK-019）：同收件箱行，开屏退场后按行号错开。

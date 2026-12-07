@@ -242,6 +242,10 @@ final class MailStore {
     /// 演示/示例邮件没有服务器，只做本地完成。
     func completeMessage(_ message: MailMessage) {
         guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+        // 幂等（TASK-026）：已完成的再点「完成」（已处理 Tab / 详情页）
+        // 不能重走归档——服务器上它已不在 INBOX，再移一次会失败，
+        // 失败分支会把完成回滚掉，邮件就从 App 里消失了。
+        guard !messages[index].isCompleted else { return }
         messages[index].isRead = true
         messages[index].isCompleted = true
         messages[index].doneAt = Date()
@@ -281,6 +285,26 @@ final class MailStore {
                     if archiveError == shown { archiveError = nil }
                 }
             }
+        }
+    }
+
+    /// 取消完成（TASK-026）：只清本地完成标记（内存 + 缓存），
+    /// 邮件回到收件箱。只对本地完成的邮件有效（没有 imapUID 的
+    /// 演示/示例邮件）：真实邮件点「完成」时已在服务器上归档移出
+    /// INBOX，本地只清标记会让它从 App 里消失（服务器同步不再返回
+    /// 它，applyCachedCompletion 也只补 isCompleted 的行）；把它移回
+    /// 收件箱要另起任务，等 Hark 定方案（见 TASK-026 汇报）。
+    /// 已读状态不动：取消完成只是回收件箱，不是标未读。
+    func cancelDone(_ message: MailMessage) {
+        guard message.imapUID == nil else { return }
+        guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+        guard messages[index].isCompleted else { return }
+        messages[index].isCompleted = false
+        messages[index].doneAt = nil
+        if let row = fetchCachedMessage(id: message.id) {
+            row.isCompleted = false
+            row.doneAt = nil
+            try? context.save()
         }
     }
 
