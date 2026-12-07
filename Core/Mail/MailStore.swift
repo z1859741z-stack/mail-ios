@@ -1077,6 +1077,10 @@ final class MailStore {
             snoozedUntil: messages[index].snoozedUntil,
             isCompleted: messages[index].isCompleted,
             doneAt: messages[index].doneAt,
+            // TASK-039：新加的两个订阅标记要带上，不然调一次 fetchBody
+            // 就丢了；hasListUnsubscribe 同样会丢，见 TASK-049，不在这里改。
+            hasListId: messages[index].hasListId,
+            hasPrecedenceBulk: messages[index].hasPrecedenceBulk,
             imapUID: messages[index].imapUID
         )
         if let row = fetchCachedMessage(id: id) {
@@ -1100,6 +1104,8 @@ final class MailStore {
             date: old.date, isRead: old.isRead, isStarred: old.isStarred,
             snoozedUntil: old.snoozedUntil, isCompleted: old.isCompleted,
             doneAt: old.doneAt, hasListUnsubscribe: old.hasListUnsubscribe,
+            // TASK-039：新加的两个订阅标记要带上，不然摘要一填就丢了。
+            hasListId: old.hasListId, hasPrecedenceBulk: old.hasPrecedenceBulk,
             imapUID: old.imapUID
         )
         if let row = fetchCachedMessage(id: id) {

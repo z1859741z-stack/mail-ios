@@ -281,10 +281,11 @@ actor SwiftMailProvider: MailProvider {
             let range = SequenceNumber(UInt32(start))...SequenceNumber(UInt32(end))
             let infos = try await server.fetchMessageInfos(
                 sequenceRange: range, options: .slim,
-                // TASK-037：顺带取 List-Unsubscribe 头（BODY.PEEK[HEADER.FIELDS]，
-                // 不标已读；SwiftMail 文档：每封约 200 字节），用来判订阅。
-                // 只取这一个头，不取 List-ID / Auto-Submitted 等。
-                headerFields: ["List-Unsubscribe"]
+                // TASK-037 + TASK-039：顺带取订阅判定要的三个头
+                //（BODY.PEEK[HEADER.FIELDS]，不标已读；SwiftMail 文档：
+                // 每封约 200 字节），用来判订阅。只取这三个头，不取
+                // List-Unsubscribe-Post / Auto-Submitted 等。
+                headerFields: ["List-Unsubscribe", "List-Id", "Precedence"]
             )
             var result: [MailMessage] = []
             for info in infos {
@@ -334,7 +335,10 @@ actor SwiftMailProvider: MailProvider {
             try await login(server: server)
             _ = try await server.selectMailbox("INBOX")
             guard let info = try await server.fetchMessageInfo(
-                for: UID(uid), options: .slim, headerFields: ["List-Unsubscribe"]
+                for: UID(uid), options: .slim,
+                // TASK-044 补取信头时也带上订阅判定的三个头（TASK-039），
+                // 和 fetchInboxPage 一致；否则重启后补取的邮件丢订阅标记。
+                headerFields: ["List-Unsubscribe", "List-Id", "Precedence"]
             ) else {
                 throw RealMailError.messageNotFound
             }
@@ -598,6 +602,12 @@ actor SwiftMailProvider: MailProvider {
         // 有 List-Unsubscribe 头（值非空）即订阅信号。
         let listUnsubscribe = info.additionalFields?["list-unsubscribe"]?
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        // TASK-039：List-Id 头（值非空即信号）；Precedence 头是 bulk
+        //（大小写不敏感，前后空白去掉）即信号。
+        let listId = info.additionalFields?["list-id"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let precedence = info.additionalFields?["precedence"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return MailMessage(
             id: deterministicId(accountId: accountId, uid: uid),
             accountId: accountId,
@@ -610,6 +620,8 @@ actor SwiftMailProvider: MailProvider {
             isRead: info.flags.contains(.seen),
             isStarred: info.flags.contains(.flagged),
             hasListUnsubscribe: listUnsubscribe.map { !$0.isEmpty } ?? false,
+            hasListId: listId.map { !$0.isEmpty } ?? false,
+            hasPrecedenceBulk: precedence == "bulk",
             imapUID: uid > 0 ? uid : nil
         )
     }
