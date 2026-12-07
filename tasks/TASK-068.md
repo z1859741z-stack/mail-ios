@@ -1,4 +1,4 @@
-status: doing
+status: review
 
 # TASK-068 设置页按 v2 稿（Settings）
 
@@ -11,3 +11,21 @@ status: doing
 
 ## 验收
 - 模拟器截图和对应 .dc.html 摆在一起看，布局、颜色、字号一致（浅色+深色）。
+
+## 汇报
+
+给 Hark：无
+
+改了哪些文件：
+- Features/Accounts/AccountsView.swift：设置页按 v2 Settings 稿重做，Form 改 ScrollView + 分组圆角卡片；问候名字行（52 蓝渐变笑脸圆 + 名字 + 右箭头，点进改名页）；账号卡（色块首字 + 名字 / 邮箱 / 上次同步 HH:mm 小字 + 同步开关，下面「添加账号」「已发送」两行，删账号走长按菜单 + 确认）；外观三段切换（跟随系统 / 浅色 / 深色）+ 减弱动画；隐私与显示、通知、演示模式各成卡片；底部真实版本号「邮箱 1.0.7（7）」；旧「说明」一段折进账号卡下小字。现有功能全保留（改名、删账号、添加账号、已发送、外观、减弱动画、远程头像/图片、后台刷新、通知状态、演示模式）；旧版左滑删账号随 Form 去掉，删账号功能保留在长按菜单里。
+- Core/UI/Theme.swift：新增设置页配色（settingsPageBackground / settingsCardBackground / settingsCardBorder / settingsToggleOn），取值照 Settings 稿 CSS 变量 --bg / --card / --cardb / --on，浅色深色各一。
+- tasks/TASK-068.md：状态 review + 本汇报。
+
+怎么验证的：
+- 编译已通过（附运行链接），真机未验证。
+- 编译运行：https://github.com/z1859741z-stack/mail-ios/actions/runs/47840307008/job/146713452767（build pass，约 6 分 33 秒）
+- 已实测：无（本机 Linux，无 Xcode；Swift 代码本地无法编译，编译验证只以 PR 的 GitHub Actions 结果为准）。
+- 未验证（须真机 / Mac 模拟器）：设置页浅色 + 深色与 Settings 稿 .dc.html 逐项对照（颜色、字号、间距、行高）；问候名字行点进改名页改完生效；各账号同步开关、上次同步小字、添加账号、已发送、删账号长按菜单 + 确认；外观三段切换、减弱动画、远程头像/图片、后台刷新、通知与角标去系统设置、演示模式切换；底部版本号显示真实版号。模拟器截图本机做不了，未出图，等 Hark 在 Mac 上补或伊森真机验证。
+- 没碰 ipa.yml、没加依赖、用户可见文字一律中文；REGRESSIONS.md 里没有设置页相关的拦截项，本轮没回归项可对照（旧左滑删账号改为长按菜单删，功能保留）。
+
+下一个任务：TASK-070（v2 收尾）已存在，不重复起草。
