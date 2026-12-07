@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-053 收件箱：加「全部标为已读」入口
 
