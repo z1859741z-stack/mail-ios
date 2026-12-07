@@ -27,6 +27,12 @@ struct SentView: View {
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
+                            // 附件标记（TASK-058）：有附件才显示，只记个数。
+                            if sent.attachmentCount > 0 {
+                                Label("\(sent.attachmentCount) 个附件", systemImage: "paperclip")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         .padding(.vertical, 2)
                     }
