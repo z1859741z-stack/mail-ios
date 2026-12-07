@@ -27,6 +27,7 @@ struct InboxView: View {
     @State private var selectedCategory: MailCategory = .all
     /// 仅看未读（TASK-030）：默认关；开着时收件箱列表只显示未读邮件，
     /// 与账号筛选、分类筛选叠加生效。
+    @State private var showUnreadOnly = false
     @State private var selectedTab: MainTab = .inbox
     @State private var selectedMessage: MailMessage?
     @State private var showCompose = false
