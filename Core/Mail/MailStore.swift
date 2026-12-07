@@ -1133,8 +1133,11 @@ final class MailStore {
             snoozedUntil: messages[index].snoozedUntil,
             isCompleted: messages[index].isCompleted,
             doneAt: messages[index].doneAt,
+            // TASK-049：hasListUnsubscribe 也要带上，不然调一次 fetchBody
+            // 就丢了订阅标记，邮件会从「订阅」分组掉出来。
+            hasListUnsubscribe: messages[index].hasListUnsubscribe,
             // TASK-039：新加的两个订阅标记要带上，不然调一次 fetchBody
-            // 就丢了；hasListUnsubscribe 同样会丢，见 TASK-049，不在这里改。
+            // 就丢了。hasListUnsubscribe 见上面 TASK-049 的传值。
             hasListId: messages[index].hasListId,
             hasPrecedenceBulk: messages[index].hasPrecedenceBulk,
             imapUID: messages[index].imapUID
