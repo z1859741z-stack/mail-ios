@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-032 App 图标角标：未读数跟后台刷新走
 
