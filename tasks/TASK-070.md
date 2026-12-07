@@ -1,4 +1,4 @@
-status: blocked
+status: done
 
 # TASK-070 v2 收尾：全屏对稿复查 + 样式统一
 
@@ -53,7 +53,7 @@ TASK-067 的两处尾巴已确认收掉：搜索行 v2 样式（26 头像、无�
 
 怎么验证的：
 - 编译已通过（附运行链接），真机未验证。
-- 编译运行：待推分支后补（本汇报写在开 PR 前，链接随后附在 PR 里）。
+- 编译运行：https://github.com/z1859741z-stack/mail-ios/actions/runs/47868087947/job/146813523320（build pass，5m9s；本轮在 head e3ddb89 上重跑后通过，之前两次失败是 runner 容量问题、非代码问题）。
 - 已实测：无（本机 Linux，无 Xcode；Swift 代码本地无法编译，编译验证只以 PR 的 GitHub Actions 结果为准）。
 - 未验证（须真机 / Mac 模拟器）：每屏浅色 + 深色与对应 .dc.html 逐项对照（本轮是代码值对照稿 CSS，不是截图对照）；模拟器截图本机做不了，未出图，等 Hark 在 Mac 上补或伊森真机验证；底部渐隐、自定义三段切换、稍后面板模糊、自绘 seg 的实际观感尤其须真机看。
 - 没碰 ipa.yml、没加依赖、用户可见文字一律中文；REGRESSIONS.md 里没有本次改动涉及的拦截项（改动没碰 ipa.yml 检查的字符串）。
