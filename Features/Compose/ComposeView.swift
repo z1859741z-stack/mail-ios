@@ -2,7 +2,8 @@ import SwiftMail
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 写信：选发件账号，填收件人（联系人联想、胶囊 token）、主题、正文，发送按钮
+/// 写信：选发件账号，填收件人（联系人联想、胶囊 token）、抄送/密送
+/// （TASK-057，默认收起）、主题、正文，发送按钮
 /// 真的经 SMTP 发出去。发完在本地记一条已发送，服务器已发送箱同步以后再说。
 ///
 /// TASK-012 打磨：收件人联想取自已收邮件的发件人（不读通讯录）；
@@ -24,6 +25,13 @@ struct ComposeView: View {
     /// 收件人胶囊（TASK-012）。
     @State private var recipients: [ComposeRecipient] = []
     @State private var toInput = ""
+    /// 抄送/密送胶囊（TASK-057）：默认收起，点「抄送」「密送」展开。
+    @State private var ccRecipients: [ComposeRecipient] = []
+    @State private var ccInput = ""
+    @State private var bccRecipients: [ComposeRecipient] = []
+    @State private var bccInput = ""
+    @State private var showCc = false
+    @State private var showBcc = false
     @State private var subject = ""
     @State private var bodyText = ""
     @State private var isSending = false
@@ -54,11 +62,16 @@ struct ComposeView: View {
     }
 
     /// 联系人联想（TASK-012）：已收邮件的发件人，按地址去重；
-    /// 按输入过滤（姓名/地址包含，不区分大小写），已加进胶囊的不再出现。
-    private var suggestions: [ComposeRecipient] {
-        let query = toInput.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// 按输入过滤（姓名/地址包含，不区分大小写），已加进任一栏胶囊的
+    /// 不再出现（收件人/抄送/密送三栏共用同一套写法，TASK-057）。
+    private var allAddedAddresses: Set<String> {
+        Set((recipients + ccRecipients + bccRecipients).map { $0.address.lowercased() })
+    }
+
+    private func suggestions(for input: String) -> [ComposeRecipient] {
+        let query = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return [] }
-        let added = Set(recipients.map { $0.address.lowercased() })
+        let added = allAddedAddresses
         var seen: Set<String> = []
         return store.messages.compactMap { message -> ComposeRecipient? in
             let address = message.senderAddress.lowercased()
@@ -75,12 +88,17 @@ struct ComposeView: View {
         .map { $0 }
     }
 
-    /// 发出去的收件人串：胶囊 + 还没来得及进胶囊的输入。
+    /// 发出去的地址串：胶囊 + 还没来得及进胶囊的输入（收件人/抄送/
+    /// 密送三栏共用，TASK-057）。
+    private func addresses(of list: [ComposeRecipient], plus input: String) -> [String] {
+        var result = list.map(\.address)
+        let typed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.isEmpty { result.append(typed) }
+        return result
+    }
+
     private var allRecipientAddresses: [String] {
-        var list = recipients.map(\.address)
-        let typed = toInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !typed.isEmpty { list.append(typed) }
-        return list
+        addresses(of: recipients, plus: toInput)
     }
 
     private var canSend: Bool {
@@ -91,7 +109,10 @@ struct ComposeView: View {
     }
 
     private var hasContent: Bool {
-        !recipients.isEmpty || !toInput.isEmpty || !subject.isEmpty || !bodyText.isEmpty
+        !recipients.isEmpty || !toInput.isEmpty
+            || !ccRecipients.isEmpty || !ccInput.isEmpty
+            || !bccRecipients.isEmpty || !bccInput.isEmpty
+            || !subject.isEmpty || !bodyText.isEmpty
             || !attachments.isEmpty
     }
 
@@ -129,50 +150,33 @@ struct ComposeView: View {
                     }
 
                     Section("收件人") {
-                        // 已选收件人胶囊（TASK-012）：点 × 移除。
-                        if !recipients.isEmpty {
-                            FlowLayout(spacing: 8) {
-                                ForEach(recipients) { recipient in
-                                    HStack(spacing: 4) {
-                                        Text(recipient.displayName)
-                                            .font(.subheadline)
-                                        Button {
-                                            recipients.removeAll { $0.id == recipient.id }
-                                        } label: {
-                                            Image(systemName: "xmark")
-                                                .font(.system(size: 10, weight: .bold))
-                                        }
-                                        .buttonStyle(.plain)
-                                        .accessibilityLabel("移除 \(recipient.displayName)")
-                                    }
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background {
-                                        Capsule().fill(Color.primary.opacity(0.10))
-                                    }
-                                }
+                        tokenField(recipients: $recipients, input: $toInput, placeholder: "输入姓名或邮箱，点联想添加")
+                        // 抄送/密送入口（TASK-057）：默认收起，点一下展开输入行；
+                        // 展开后按钮消失，空着不发，不占地方。
+                        HStack(spacing: 16) {
+                            if !showCc {
+                                Button("抄送") { showCc = true }
+                                    .foregroundStyle(.secondary)
                             }
-                            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
+                            if !showBcc {
+                                Button("密送") { showBcc = true }
+                                    .foregroundStyle(.secondary)
+                            }
                         }
-                        TextField("输入姓名或邮箱，点联想添加", text: $toInput)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .keyboardType(.emailAddress)
-                            .onSubmit { addTokenFromInput() }
-                        // 联想列表（TASK-012）：来自已收邮件的发件人。
-                        ForEach(suggestions) { contact in
-                            Button {
-                                addRecipient(contact)
-                            } label: {
-                                HStack {
-                                    Text(contact.name.isEmpty ? contact.address : contact.name)
-                                        .foregroundStyle(.primary)
-                                    Spacer()
-                                    Text(contact.address)
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
+                        .buttonStyle(.plain)
+                    }
+
+                    // 抄送（TASK-057）：和收件人同一套胶囊 + 联想写法。
+                    if showCc {
+                        Section("抄送") {
+                            tokenField(recipients: $ccRecipients, input: $ccInput, placeholder: "输入姓名或邮箱，点联想添加")
+                        }
+                    }
+
+                    // 密送（TASK-057）：和收件人同一套胶囊 + 联想写法。
+                    if showBcc {
+                        Section("密送") {
+                            tokenField(recipients: $bccRecipients, input: $bccInput, placeholder: "输入姓名或邮箱，点联想添加")
                         }
                     }
 
@@ -284,6 +288,10 @@ struct ComposeView: View {
             .onAppear { loadDraftIfNeeded() }
             .onChange(of: recipients) { scheduleDraftSave() }
             .onChange(of: toInput) { scheduleDraftSave() }
+            .onChange(of: ccRecipients) { scheduleDraftSave() }
+            .onChange(of: ccInput) { scheduleDraftSave() }
+            .onChange(of: bccRecipients) { scheduleDraftSave() }
+            .onChange(of: bccInput) { scheduleDraftSave() }
             .onChange(of: subject) { scheduleDraftSave() }
             .onChange(of: bodyText) { scheduleDraftSave() }
             .onChange(of: selectedAccountId) { scheduleDraftSave() }
@@ -308,33 +316,90 @@ struct ComposeView: View {
         }
     }
 
-    // MARK: - 收件人胶囊（TASK-012）
+    // MARK: - 收件人胶囊（TASK-012，TASK-057 抽成三栏共用）
 
-    private func addRecipient(_ contact: ComposeRecipient) {
-        guard !recipients.contains(where: { $0.address.lowercased() == contact.address.lowercased() }) else {
-            toInput = ""
+    /// 胶囊 token + 输入框 + 联想列表：收件人/抄送/密送三栏同一套写法。
+    @ViewBuilder
+    private func tokenField(recipients: Binding<[ComposeRecipient]>, input: Binding<String>, placeholder: String) -> some View {
+        // 已选胶囊：点 × 移除。
+        if !recipients.wrappedValue.isEmpty {
+            FlowLayout(spacing: 8) {
+                ForEach(recipients.wrappedValue) { recipient in
+                    HStack(spacing: 4) {
+                        Text(recipient.displayName)
+                            .font(.subheadline)
+                        Button {
+                            recipients.wrappedValue.removeAll { $0.id == recipient.id }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 10, weight: .bold))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("移除 \(recipient.displayName)")
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background {
+                        Capsule().fill(Color.primary.opacity(0.10))
+                    }
+                }
+            }
+            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
+        }
+        TextField(placeholder, text: input)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .keyboardType(.emailAddress)
+            .onSubmit { addTokenFromInput(input: input, recipients: recipients) }
+        // 联想列表：来自已收邮件的发件人。
+        ForEach(suggestions(for: input.wrappedValue)) { contact in
+            Button {
+                addRecipient(contact, to: recipients, input: input)
+            } label: {
+                HStack {
+                    Text(contact.name.isEmpty ? contact.address : contact.name)
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    Text(contact.address)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func addRecipient(_ contact: ComposeRecipient, to recipients: Binding<[ComposeRecipient]>, input: Binding<String>) {
+        guard !recipients.wrappedValue.contains(where: { $0.address.lowercased() == contact.address.lowercased() }) else {
+            input.wrappedValue = ""
             return
         }
-        recipients.append(contact)
-        toInput = ""
+        recipients.wrappedValue.append(contact)
+        input.wrappedValue = ""
     }
 
     /// 回车/提交时把输入框里的文字收进胶囊（须含 @，否则留在框里等用户改）。
-    private func addTokenFromInput() {
-        let typed = toInput.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func addTokenFromInput(input: Binding<String>, recipients: Binding<[ComposeRecipient]>) {
+        let typed = input.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard typed.contains("@") else { return }
-        addRecipient(ComposeRecipient(name: "", address: typed))
+        addRecipient(ComposeRecipient(name: "", address: typed), to: recipients, input: input)
     }
 
     // MARK: - 草稿自动保存（TASK-012）
 
     private struct Draft: Codable {
         var recipients: [ComposeRecipient]
+        /// 抄送/密送（TASK-057）：只存地址串，不存凭据；带默认值，
+        /// 老草稿（没这两个字段）仍能解出来。
+        var ccRecipients: [ComposeRecipient] = []
+        var bccRecipients: [ComposeRecipient] = []
         var subject: String
         var body: String
         var accountId: UUID?
 
-        var isEmpty: Bool { recipients.isEmpty && subject.isEmpty && body.isEmpty }
+        var isEmpty: Bool {
+            recipients.isEmpty && ccRecipients.isEmpty && bccRecipients.isEmpty
+                && subject.isEmpty && body.isEmpty
+        }
     }
 
     private func loadDraftIfNeeded() {
@@ -356,6 +421,10 @@ struct ComposeView: View {
               let draft = try? JSONDecoder().decode(Draft.self, from: data),
               !draft.isEmpty else { return }
         recipients = draft.recipients
+        ccRecipients = draft.ccRecipients
+        bccRecipients = draft.bccRecipients
+        if !ccRecipients.isEmpty { showCc = true }
+        if !bccRecipients.isEmpty { showBcc = true }
         subject = draft.subject
         bodyText = draft.body
         if let accountId = draft.accountId,
@@ -377,7 +446,8 @@ struct ComposeView: View {
 
     private func saveDraft() {
         let draft = Draft(
-            recipients: recipients, subject: subject, body: bodyText,
+            recipients: recipients, ccRecipients: ccRecipients, bccRecipients: bccRecipients,
+            subject: subject, body: bodyText,
             accountId: selectedAccountId
         )
         if draft.isEmpty {
@@ -397,6 +467,12 @@ struct ComposeView: View {
     private func discardDraft() {
         recipients = []
         toInput = ""
+        ccRecipients = []
+        ccInput = ""
+        bccRecipients = []
+        bccInput = ""
+        showCc = false
+        showBcc = false
         subject = ""
         bodyText = ""
         attachments = []
@@ -443,10 +519,12 @@ struct ComposeView: View {
         isSending = true
         errorMessage = nil
         let toText = allRecipientAddresses.joined(separator: ", ")
+        let ccText = addresses(of: ccRecipients, plus: ccInput).joined(separator: ", ")
+        let bccText = addresses(of: bccRecipients, plus: bccInput).joined(separator: ", ")
         let swiftMailAttachments = attachments.map {
             Attachment(filename: $0.filename, mimeType: $0.mimeType, data: $0.data)
         }
-        if let error = await store.sendMail(from: account, toText: toText, subject: subject, body: bodyText, attachments: swiftMailAttachments) {
+        if let error = await store.sendMail(from: account, toText: toText, ccText: ccText, bccText: bccText, subject: subject, body: bodyText, attachments: swiftMailAttachments) {
             errorMessage = error
             isSending = false
             return
