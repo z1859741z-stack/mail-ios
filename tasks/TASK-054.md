@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-054 收件箱：显示上次同步时间
 
