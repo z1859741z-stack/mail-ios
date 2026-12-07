@@ -1,4 +1,4 @@
-status: review
+status: blocked
 
 # TASK-070 v2 收尾：全屏对稿复查 + 样式统一
 
@@ -59,3 +59,11 @@ TASK-067 的两处尾巴已确认收掉：搜索行 v2 样式（26 头像、无�
 - 没碰 ipa.yml、没加依赖、用户可见文字一律中文；REGRESSIONS.md 里没有本次改动涉及的拦截项（改动没碰 ipa.yml 检查的字符串）。
 
 下一个任务：路线图 v3 剩下的只有小组件 TASK-069（status: later，等伊森定），已存在，不重复起草。
+
+## 补充（2026-12-08 00:16 轮次，CI 两次失败 → blocked）
+
+给 Hark：本任务的 CI 在当前 head 上连挂两次，都是 GitHub 托管 macOS arm64 runner 容量问题，构建一次都没跑起来——不是代码问题。代码本身在上一个 commit 上已编译通过（见下），请 Hark 在 runner 容量恢复后重跑一次 CI，或直接合。
+
+- 失败运行：https://github.com/z1859741z-stack/mail-ios/actions/runs/47857354412（head 8d83466，两次尝试均在 15 分钟后报 "The job was not acquired by Runner of type hosted even after multiple attempts"；第二次是我手动 `gh run rerun --failed` 重跑的）。
+- 已通过的运行：https://github.com/z1859741z-stack/mail-ios/actions/runs/47850702950（head 90c3c7e，completed success，16m19s）；8d83466 相对 90c3c7e 只改了本任务文件（补汇报、状态改 review），代码一字未动。
+- 按任务规则“同一任务失败两次改 blocked”，本任务已改 status: blocked，停在这里，不再硬改。恢复办法：等 runner 容量恢复后在 PR 上重跑 CI，绿了再合；或 Hark 直接合（代码已在上一 commit 绿过）。
