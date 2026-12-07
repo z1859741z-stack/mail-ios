@@ -1104,6 +1104,8 @@ final class MailStore {
             date: old.date, isRead: old.isRead, isStarred: old.isStarred,
             snoozedUntil: old.snoozedUntil, isCompleted: old.isCompleted,
             doneAt: old.doneAt, hasListUnsubscribe: old.hasListUnsubscribe,
+            // TASK-039：新加的两个订阅标记要带上，不然摘要一填就丢了。
+            hasListId: old.hasListId, hasPrecedenceBulk: old.hasPrecedenceBulk,
             imapUID: old.imapUID
         )
         if let row = fetchCachedMessage(id: id) {
