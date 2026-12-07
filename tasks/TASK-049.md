@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-049 打开详情（调 fetchBody）后订阅分组丢失：updateBody 丢了 hasListUnsubscribe
 
