@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-024 同步失败的操作下次联网时重试（待同步队列）
 
