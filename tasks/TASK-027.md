@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-027 v3 小组件：未读数 + 最近邮件（WidgetKit）
 
