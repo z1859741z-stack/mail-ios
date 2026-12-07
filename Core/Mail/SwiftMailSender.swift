@@ -2,7 +2,7 @@ import Foundation
 import SwiftMail
 
 /// 发信（SwiftMail 1.18.0 的 SMTPServer，TASK-003 已定）。
-/// QQ / Gmail / 163 走 465 隐式 TLS + 密码登录；Outlook 走 587 STARTTLS + OAuth2 XOAUTH2，
+/// QQ / Gmail / 网易走 465 隐式 TLS + 密码登录；Outlook 走 587 STARTTLS + OAuth2 XOAUTH2，
 /// token 过期自动刷新（OutlookTokenStore）。凭据每次现取现用，只进 Keychain，不写日志。
 enum SwiftMailSender {
     enum SendError: Error {
@@ -16,12 +16,15 @@ enum SwiftMailSender {
         case unknown
     }
 
-    static func smtpSettings(for type: Account.AccountType) -> (host: String, port: Int)? {
+    /// 各家 SMTP 入口：465 隐式 TLS，Outlook 587 STARTTLS。
+    /// 网易按邮箱后缀连各自服务器（TASK-043），映射只在 NeteaseHosts 里
+    /// 写一份，这里只调它。emailAddress 为空时默认 163。
+    static func smtpSettings(for type: Account.AccountType, emailAddress: String? = nil) -> (host: String, port: Int)? {
         switch type {
         case .qq: return ("smtp.qq.com", 465)
         case .gmail: return ("smtp.gmail.com", 465)
         case .outlook: return ("smtp.office365.com", 587)
-        case .netease: return ("smtp.163.com", 465)
+        case .netease: return NeteaseHosts.smtp(for: emailAddress ?? "")
         }
     }
 
@@ -30,7 +33,7 @@ enum SwiftMailSender {
     /// 发之前先定好 Message-ID（发件域名 + UUID），SMTP 和 APPEND 共用同一个，
     /// 这样已发送里的那封就是发出去的那封（SwiftMail 的 Email.messageID 就是为这设计的）。
     static func send(from account: Account, to recipients: [String], subject: String, body: String) async throws -> Email {
-        guard let settings = smtpSettings(for: account.type) else {
+        guard let settings = smtpSettings(for: account.type, emailAddress: account.emailAddress) else {
             throw SendError.unsupportedAccountType
         }
         // 先本地拦格式错的地址，省一次联网；服务器拒收的由 mapError 再分。
