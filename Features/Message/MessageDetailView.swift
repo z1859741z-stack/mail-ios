@@ -58,6 +58,9 @@ struct MessageDetailView: View {
     /// 附件下载进度（TASK-041）：附件 id → 已下 / 总大小（0…1）；
     /// 总大小未知时没有这一项，行上退回转圈。
     @State private var downloadFractions: [String: Double] = [:]
+    /// 已下载到临时文件的附件（TASK-042）：附件 id → 临时文件 URL，
+    /// 分享用同一份文件，不多下一份；详情页退出时统一删（见 onDisappear）。
+    @State private var downloadedFileURLs: [String: URL] = [:]
     @State private var pendingLargeAttachment: MailAttachment?
     /// 超大附件先确认再下：阈值由 Hark 定（见 TASK-033 汇报），先按 10 MB 做。
     private static let largeAttachmentConfirmBytes = 10 * 1024 * 1024
@@ -159,11 +162,10 @@ struct MessageDetailView: View {
             )
         }
         .quickLookPreview($previewURL)
-        .onChange(of: previewURL) { old, new in
-            // TASK-033：Quick Look 关掉后删临时文件（换另一个附件时旧的也删）。
-            if let old, old != new {
-                try? FileManager.default.removeItem(at: old)
-            }
+        .onDisappear {
+            // TASK-042：详情页退出时统一删本页写过的附件临时文件
+            //（分享、Quick Look 用的都是这一份，中途不删）。
+            cleanDownloadedFiles()
         }
         .alert(
             "下载这个附件？",
@@ -401,18 +403,32 @@ struct MessageDetailView: View {
                             .padding(12)
                             .background(Color.glassBase, in: RoundedRectangle(cornerRadius: ThemeSize.cardCorner))
                         } else {
-                            Button { tapAttachment(attachment) } label: {
-                                HStack(spacing: 12) {
-                                    attachmentRowContent(attachment, statusText: attachment.sizeText)
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .font(.footnote)
-                                        .foregroundStyle(Color.weakText)
+                            // 平时：点行打开 Quick Look；已下载过的行右边
+                            // 再给一个分享入口（TASK-042），用同一份临时文件，
+                            // 能发给别人、存到文件 App；没下载的不显示。
+                            HStack(spacing: 12) {
+                                Button { tapAttachment(attachment) } label: {
+                                    HStack(spacing: 12) {
+                                        attachmentRowContent(attachment, statusText: attachment.sizeText)
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.footnote)
+                                            .foregroundStyle(Color.weakText)
+                                    }
                                 }
-                                .padding(12)
-                                .background(Color.glassBase, in: RoundedRectangle(cornerRadius: ThemeSize.cardCorner))
+                                .buttonStyle(.plain)
+                                if let fileURL = downloadedFileURLs[attachment.id] {
+                                    ShareLink(item: fileURL) {
+                                        Image(systemName: "square.and.arrow.up")
+                                            .font(.subheadline)
+                                            .foregroundStyle(Color.primaryText)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("分享\(attachment.filename)")
+                                }
                             }
-                            .buttonStyle(.plain)
+                            .padding(12)
+                            .background(Color.glassBase, in: RoundedRectangle(cornerRadius: ThemeSize.cardCorner))
                         }
                     }
                 }
@@ -623,7 +639,7 @@ struct MessageDetailView: View {
                     }
                 }
                 try Task.checkCancellation()
-                await MainActor.run { openAttachmentData(data, filename: attachment.filename) }
+                await MainActor.run { openAttachmentData(data, attachment: attachment) }
             } catch is CancellationError {
                 // 用户点的取消：静默回 idle，不弹提示。
             } catch {
@@ -653,23 +669,36 @@ struct MessageDetailView: View {
             showToast("附件数据还没取到，请重试")
             return
         }
-        openAttachmentData(data, filename: attachment.filename)
+        openAttachmentData(data, attachment: attachment)
     }
 
-    /// 下载好的数据写临时文件给 Quick Look（TASK-033：数据不留内存，
-    /// 文件在 Quick Look 关掉后删，见 previewURL 的 onChange）。
-    private func openAttachmentData(_ data: Data, filename: String) {
-        let safeName = filename
+    /// 下载好的数据写临时文件给 Quick Look（TASK-033：数据不留内存）。
+    /// TASK-042：写好的文件 URL 按附件记下来，行上的分享入口就用
+    /// 这一份，不多下一份；文件在详情页退出时统一删（见 onDisappear），
+    /// Quick Look 关掉时不再删——否则分享会指到已删的文件。
+    private func openAttachmentData(_ data: Data, attachment: MailAttachment) {
+        let safeName = attachment.filename
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "\\", with: "_")
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent(safeName.isEmpty ? "附件" : safeName)
         do {
             try data.write(to: url, options: .atomic)
+            downloadedFileURLs[attachment.id] = url
             previewURL = url
         } catch {
             showToast("附件打不开，请重试")
         }
+    }
+
+    /// 详情页退出时删掉本页写过的所有附件临时文件（TASK-042）：
+    /// 分享完、Quick Look 关掉后都不单独删，只在这里统一清，
+    /// 分享中途文件不会被删；App 被杀掉时残留的由系统清临时目录。
+    private func cleanDownloadedFiles() {
+        for url in downloadedFileURLs.values {
+            try? FileManager.default.removeItem(at: url)
+        }
+        downloadedFileURLs.removeAll()
     }
 
     private func showToast(_ text: String) {

@@ -1,4 +1,4 @@
-status: todo
+status: review
 
 # TASK-042 附件：下载完给分享/保存入口
 
@@ -15,3 +15,16 @@ status: todo
 - 分享完临时文件不泄漏（不长期占 Caches）。
 - CI 绿。
 - 不确定的地方写进汇报问 Hark，不要猜。
+
+## 汇报
+
+给 Hark：无。
+
+改了哪些文件：
+- `Features/Message/MessageDetailView.swift`：详情页附件行：已下载过的附件右边加一个分享入口（`ShareLink`，系统分享单，能发给别人、存到文件 App）；分享用的是下载时写的那份临时文件，不多下一份；没下载的附件不显示分享入口。`openAttachmentData` 改成按附件记文件 URL（`downloadedFileURLs`），内存里已有数据的附件点开也一样能分享。临时文件删除策略改了：以前 Quick Look 关掉就删，现在详情页退出时统一删（`onDisappear` 里 `cleanDownloadedFiles`），否则分享会指到已删的文件；分享完、Quick Look 关掉后都不单独删。
+
+怎么验证的：编译已通过：PR #43 的 GitHub Actions 运行 https://github.com/z1859741z-stack/mail-ios/actions/runs/47767119828（结论 success，rebase 到含 TASK-041 的最新 main 后的完整一轮）。本机 Linux 无 Xcode，无法本地编译。
+已实测：无（本机无 Xcode/模拟器）。
+未验证：真机效果——能打开和打不开的附件是不是都有分享入口、分享出去的文件能不能正常打开、分享后临时文件有没有泄漏；须 Hark 或伊森真机核实。
+实现说明：临时文件删的时机定在详情页退出时（`onDisappear`）。退出时分享单若还开着，分享单会跟着详情页一起消失，不会读到一半被删；App 被杀掉时残留的临时文件由系统清临时目录，没另做启动清理。同一附件重复下载写同一个文件名（`.atomic` 覆盖），不产生多份。
+回归清单 R1–R12 对照：只改详情页附件行与临时文件删除时机，不碰图标、开屏、底栏、演示模式、问候、海鸥、账号胶囊、分类、搜索、后台刷新、网易分流、重启后取信。
