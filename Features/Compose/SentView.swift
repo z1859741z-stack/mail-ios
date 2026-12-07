@@ -73,6 +73,17 @@ private struct SentDetailView: View {
                 Text("收件人：\(sent.toAddresses)")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                // 抄送 / 密送（TASK-064）：有才显示，只在自己已发送详情里。
+                if !sent.ccAddresses.isEmpty {
+                    Text("抄送：\(sent.ccAddresses)")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                if !sent.bccAddresses.isEmpty {
+                    Text("密送：\(sent.bccAddresses)")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
                 Text(Self.dateText(for: sent.date))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
