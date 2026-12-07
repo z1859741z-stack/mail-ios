@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-037 订阅判定：按 List-Unsubscribe 头识别订阅邮件
 
