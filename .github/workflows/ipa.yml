@@ -34,6 +34,8 @@ jobs:
           grep -rq "demoMode" --include=*.swift App Core Features || fail "R6 没有演示模式"
           grep -rq '"126.com"' Core/Mail/NeteaseHosts.swift || fail "R11 NeteaseHosts 缺 126.com"
           grep -rq '"yeah.net"' Core/Mail/NeteaseHosts.swift || fail "R11 NeteaseHosts 缺 yeah.net"
+          grep -rq "headerRowID" Features/Inbox/InboxView.swift || fail "R13 headerRow 没有行高重测身份 headerRowID"
+          ! grep -rq "\.clipped()" Features/Inbox/InboxView.swift || fail "R13 InboxView 里有 clipped()，会裁掉头部控件"
           zip -qry MailApp-unsigned.ipa Payload
           ls -la MailApp-unsigned.ipa
       - uses: actions/upload-artifact@v4

@@ -17,4 +17,4 @@ Muse 每个 PR 必须对照本清单自查；Hark 出包前逐条核对，真机
 | R10 | 参考代码 | 开屏覆盖层淡出后挡住全屏点击 | allowsHitTesting 写反 | ipa.yml：源码含 `allowsHitTesting(!isPresented)` 不出包；代码审查（TASK-019） |
 | R11 | 第 4 版审查 | 126 / yeah.net 账号登不上（连了 163 服务器） | `.netease` 统一连 imap/smtp.163.com，不按后缀分流 | ipa.yml：`NeteaseHosts.swift` 里缺 `"126.com"` / `"yeah.net"` 不出包；代码审查（TASK-043） |
 | R12 | 第 5 版 | 重启后打开缓存邮件报「找不到邮件」 | fetchBody / fetchMessageDetail / fetchAttachmentData 的 uid 入口只查内存字典 infosByUID，App 重启后字典为空 | 代码审查（TASK-044）：uid 入口先 resolveInfo 按 UID 向服务器补取信头，服务器上确实没有才报错 |
-| R13 | 第 6 版 | 收件箱问候区下面的分类切换 / 仅看未读 / 全部标为已读 / 上次同步整块不显示；未读行无小圆点 | 待查（TASK-062） | 待 TASK-062 补自动检查；真机确认 |
+| R13 | 第 6 版 | 收件箱问候区下面的分类切换 / 仅看未读 / 全部标为已读 / 上次同步整块不显示；未读行无小圆点 | 未完全定论（无真机复现，见 TASK-062 汇报）：最可能的两个机制——① List 缓存行高，headerRow 在同步完成、上次同步出现、标为已读按钮出现时变高后不重测，新增控件被裁掉；②淡出基线 headerBaseline 只取第一次布局的值，开屏动画/布局未稳时取错，静止时 headerOpacity 也小于 1。未读圆点另有一个可能：截图里 21 封来信可能全是已读、35 封未读全在订阅分组，圆点本身没坏——须真机确认。 | ipa.yml：headerRow 必须带行高重测身份 headerRowID、InboxView 里不得出现 `.clipped()`；真机确认 |
