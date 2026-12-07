@@ -63,8 +63,9 @@ final class MailStore {
     private(set) var hasMorePages = false
     private(set) var isLoadingMore = false
     private var loadedPages = 0
-    /// 上次同步完成的时间：回前台 60 秒内不重复拉。
-    private var lastSyncAt: Date?
+    /// 上次同步完成的时间：回前台 60 秒内不重复拉；收件箱顶栏显示
+    /// （TASK-054）。只在同步成功后更新，失败不更新。
+    var lastSyncAt: Date?
     /// 上次真正推给系统的角标数（TASK-032）：只在 setBadgeCount 成功后
     /// 更新；授权没开时不记，免得用户之后在设置里开了角标却不再推。
     private var lastAppliedBadgeCount: Int?
@@ -862,14 +863,16 @@ final class MailStore {
         }
         // 2. 后台同步第 0 页；失败的账号用缓存顶着（fetchPageFromServer 里做）。
         let page = await fetchPageFromServer(page: 0)
-        lastSyncAt = Date()
         if page.messages.isEmpty && !page.errors.isEmpty {
-            // 全挂了且没东西可看：只在网络错时指数退避重试（最多 3 次）；
+            // 全挂了且没东西可看：同步失败，不更新上次同步时间（TASK-054），
+            // 界面仍显示上一次成功的时间；只在网络错时指数退避重试（最多 3 次）；
             // 登录错不重试（重试也登不上）。
             lastSyncError = page.errors.joined(separator: "；")
             if page.allFailedWithNetworkError { scheduleSyncRetry() }
             return
         }
+        // 同步成功（至少有一个账号拉到了东西，或本来就没东西可拉）才更新时间。
+        lastSyncAt = Date()
         syncRetryCount = 0
         // 3. 合并：服务器为准；5 秒撤销窗口内的待删邮件不 resurrect
         //（本地待提交操作优先，见 ARCHITECTURE「冲突规则」）。
