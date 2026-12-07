@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-048 搜索：本地搜不到时向服务器补查（IMAP SEARCH）
 
