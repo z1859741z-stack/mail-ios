@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-066 邮件详情 + 写信按 v2 稿（Detail + Compose）
 
