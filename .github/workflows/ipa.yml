@@ -32,6 +32,8 @@ jobs:
           ! grep -rq "allowsHitTesting(!isPresented)" --include=*.swift App Core Features || fail "R10 开屏覆盖层 allowsHitTesting 写反"
           grep -rq "tabBarMinimizeBehavior" --include=*.swift App Core Features || fail "R4 没用原生 tabBarMinimizeBehavior"
           grep -rq "demoMode" --include=*.swift App Core Features || fail "R6 没有演示模式"
+          grep -rq '"126.com"' Core/Mail/NeteaseHosts.swift || fail "R11 NeteaseHosts 缺 126.com"
+          grep -rq '"yeah.net"' Core/Mail/NeteaseHosts.swift || fail "R11 NeteaseHosts 缺 yeah.net"
           zip -qry MailApp-unsigned.ipa Payload
           ls -la MailApp-unsigned.ipa
       - uses: actions/upload-artifact@v4
