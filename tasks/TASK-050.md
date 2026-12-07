@@ -1,4 +1,4 @@
-status: doing
+status: review
 
 # TASK-050 搜索：结果里高亮命中的关键词
 
@@ -14,3 +14,17 @@ status: doing
 - 搜不到时空状态不变；退出搜索后列表恢复原样。
 - CI 绿。
 - 不确定的地方写进汇报问 Hark，不要猜。
+
+## 汇报
+
+给 Hark：无
+
+改了哪些文件：
+- Core/UI/Theme.swift：加 `searchHighlight` 令牌（系统强调蓝 Color.accentColor，深浅自适应）；Hark 想换品牌蓝只改这一处。
+- Features/Inbox/InboxView.swift：新增 `highlighted(_:query:)`（Text 拼接，命中处标强调色 + 半粗，没命中原样返回；匹配规则和 matchesSearch 同款，中文包含、英文不区分大小写）；`rowContent` / `simpleRow` 加可选 `highlight` 参数（默认 nil，其他 Tab 不变）；搜索 Tab 传入防抖后的搜索词 `searchQuery`；主题为空时「（无主题）」占位不参与高亮；命中正文的只在摘要里标（摘要本就是正文的头一段）。
+
+怎么验证的：
+- 编译已通过（附运行链接），真机未验证。
+- 编译运行：https://github.com/z1859741z-stack/mail-ios/actions/runs/47782736776/job/146505390201（build pass，8m17s）
+- 已实测：无（本机 Linux，无 Xcode；Swift 代码本地无法编译，编译验证只以 PR 的 GitHub Actions 结果为准）。
+- 未验证（须真机）：搜一个词，结果行里所有命中处都有高亮，没命中的行没高亮；搜不到时空状态不变；退出搜索后列表恢复原样；演示模式也高亮。
