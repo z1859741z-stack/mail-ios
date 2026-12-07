@@ -1,4 +1,4 @@
-status: todo
+status: review
 
 # TASK-036 列表行：最多一层玻璃/模糊，阴影从简
 
@@ -15,3 +15,21 @@ status: todo
 - 外观与改前一致（截图对比由 Hark / 伊森真机看）。
 - CI 绿。
 - 不确定的地方写进汇报问 Hark，不要猜。
+
+## 汇报
+
+给 Hark：无
+
+改了哪些文件：
+- `Core/UI/AdaptiveGlass.swift`：只加 7 行审计清单注释（全 App 玻璃调用点一览），没改任何可见代码、没改布局、没改文字。
+- `tasks/TASK-043.md`：新起草，`status: todo`（审计时发现邮件行按压反馈是缩放 0.98，SPEC 写的是透明度 0.6，见 TASK-043）。
+- `tasks/TASK-036.md`：状态改 review，补本汇报。
+
+怎么验证的：
+- 审计结论：全 App 已合规，不用拆层。`grep` 核实 `adaptiveGlass` 调用共 12 处：`InboxView` 7 处（顶栏两个圆按钮 + 底部轻提示胶囊 5 处）、`MessageDetailView` 4 处（顶栏圆按钮 / 工具胶囊 / 底部胶囊 / 轻提示）、`EmptyStateView` 1 处（空状态图标块）；每处一层、互不嵌套，邮件行本身零玻璃。
+- 全 App 只有 1 处 `.shadow(`（`LaunchCoverView` 开屏图标单层柔和投影），零 `.blur(`；底栏是系统 TabView 自带玻璃，不归 AdaptiveGlass 管。
+- 编译已通过：https://github.com/z1859741z-stack/mail-ios/actions/runs/47744904297/job/146384368033 ，真机未验证。
+- 本机是 Linux，没有 Xcode，Swift 代码本地无法编译；编译验证只以 PR 的 GitHub Actions 结果为准。
+
+未验证（须真机）：
+- 浅色/深色下行外观与改前一致（本任务只加注释、未改可见代码，理论上外观零变化；截图对比由 Hark / 伊森真机看）。
