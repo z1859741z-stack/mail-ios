@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-067 搜索 + 稍后弹层按 v2 稿（Search + Snooze）
 
@@ -39,7 +39,7 @@ status: review
 
 怎么验证的：
 - 编译已通过（附运行链接），真机未验证。
-- 编译运行：https://github.com/z1859741z-stack/mail-ios/actions/runs/47832720811/job/146675519743（build pass，6m14s）
+- 编译运行：https://github.com/z1859741z-stack/mail-ios/actions/runs/47837757932/job/146693064773（build pass，4m30s，rebase 到含 TASK-065 的 main 后重跑）
 - 已实测：无（本机 Linux，无 Xcode；Swift 代码本地无法编译，编译验证只以 PR 的 GitHub Actions 结果为准）。
 - 未验证（须真机 / 模拟器）：搜索页标题 + 胶囊同行、本地/服务器两段、「服务器 N · 还在查找…」后缀、命中词蓝色加粗、摘要片段带高亮、底部系统搜索框位置、深色；稍后弹层四行日期（今晚 21:00 / 明天 8:00 / 下周一具体日期）、自选展开、底部说明、点遮罩/下滑取消、深色；到点回流后收件箱组顶出现、标「稍后回来 · 时间」、点开后标记消失；收件箱其余样式不变。
 
