@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-067 搜索 + 稍后弹层按 v2 稿（Search + Snooze）
 
