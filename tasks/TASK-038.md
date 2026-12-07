@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-038 收件箱顶栏加深浅色切换按钮
 
