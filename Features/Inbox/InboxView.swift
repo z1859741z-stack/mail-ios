@@ -712,12 +712,12 @@ struct InboxView: View {
         .rowEntrance(appeared: entranceAppeared, index: index)
     }
 
-    private func rowContent(_ message: MailMessage) -> some View {
+    private func rowContent(_ message: MailMessage, highlight: String? = nil) -> some View {
         HStack(alignment: .top, spacing: 12) {
             SenderAvatarView(email: message.senderAddress, name: message.senderName, size: 44)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(message.senderName)
+                    Self.highlighted(message.senderName, query: highlight)
                         .font(.headline)
                         .fontWeight(message.isRead ? .regular : .semibold)
                         .lineLimit(1)
@@ -726,13 +726,17 @@ struct InboxView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                Text(message.subject.isEmpty ? "（无主题）" : message.subject)
+                // 主题为空显示「（无主题）」占位，占位不参与高亮。
+                Self.highlighted(
+                    message.subject.isEmpty ? "（无主题）" : message.subject,
+                    query: message.subject.isEmpty ? nil : highlight
+                )
                     .font(.subheadline)
                     .fontWeight(message.isRead ? .regular : .semibold)
                     .lineLimit(1)
                 // 摘要行（TASK-045）：SPEC「摘要 14 次要色」；没摘要不留空行。
                 if !message.snippet.isEmpty {
-                    Text(message.snippet)
+                    Self.highlighted(message.snippet, query: highlight)
                         .font(.system(size: 14))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -741,6 +745,29 @@ struct InboxView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 4)
+    }
+
+    /// 命中高亮（TASK-050）：把 text 里所有命中 query 的地方标成
+    /// 强调色 + 半粗，没命中原样返回。匹配规则和 matchesSearch 同款：
+    /// 中文包含、英文不区分大小写（localizedCaseInsensitiveContains
+    /// 的等价写法）。只高亮发件人、主题、摘要三处：命中正文的只在
+    /// 摘要里标（摘要本就是正文的头一段）。用 Text 拼接，不用
+    /// AttributedString（各行字号不同，拼接不改字号）；query 为空
+    /// 时原样返回，不影响其他 Tab。
+    private static func highlighted(_ text: String, query: String?) -> Text {
+        guard let query, !query.isEmpty else { return Text(text) }
+        var result = Text("")
+        var rest = text[...]
+        while let range = rest.range(
+            of: query, options: [.caseInsensitive], locale: .current
+        ) {
+            result = result + Text(String(rest[..<range.lowerBound]))
+            result = result + Text(String(rest[range]))
+                .foregroundStyle(Color.searchHighlight)
+                .fontWeight(.semibold)
+            rest = rest[range.upperBound...]
+        }
+        return result + Text(String(rest))
     }
 
     private static func timeText(for date: Date) -> String {
@@ -907,12 +934,14 @@ struct InboxView: View {
         .scrollContentBackground(.hidden)
     }
 
-    private func simpleRow(_ message: MailMessage, index: Int, swipeStyle: RowSwipe) -> some View {
+    private func simpleRow(
+        _ message: MailMessage, index: Int, swipeStyle: RowSwipe, highlight: String? = nil
+    ) -> some View {
         Button {
             selectedMessage = message
         } label: {
             VStack(alignment: .leading, spacing: 2) {
-                rowContent(message)
+                rowContent(message, highlight: highlight)
                     .matchedTransitionSource(id: message.id, in: zoomNamespace)
                 // 稍后 Tab 的行显示小字「稍后回来 · 时间」（SPEC）。
                 if swipeStyle == .deferred, let until = message.snoozedUntil {
@@ -1032,7 +1061,11 @@ struct InboxView: View {
                 ForEach(Array(searchResults.enumerated()), id: \.element.id) { index, message in
                     // 服务器补查到的还没进本地列表：不给左滑操作（TASK-048）。
                     let isServerOnly = !store.messages.contains(where: { $0.id == message.id })
-                    simpleRow(message, index: index, swipeStyle: isServerOnly ? .search : .inbox)
+                    simpleRow(
+                        message, index: index,
+                        swipeStyle: isServerOnly ? .search : .inbox,
+                        highlight: searchQuery
+                    )
                 }
             }
         }
