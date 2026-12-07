@@ -788,6 +788,8 @@ final class MailStore {
         messages.append(contentsOf: new)
         messages.sort { $0.date > $1.date }
         cache(messages: new)
+        // TASK-045：翻页带回的新邮件也后台补摘要。
+        fillSnippets(for: new)
         applyCachedSnooze(to: &messages)
         applyCachedCompletion(to: &messages)
         loadedPages += 1
@@ -873,6 +875,8 @@ final class MailStore {
         applyPendingFlagOps(to: &merged)
         messages = merged
         cache(messages: merged)
+        // TASK-045：列表先显示，摘要后台补取、逐行填。
+        fillSnippets(for: merged)
         applyCachedSnooze(to: &messages)
         applyCachedCompletion(to: &messages)
         returnDueMessages()
@@ -1080,6 +1084,67 @@ final class MailStore {
             row.snippet = snippet
             try? context.save()
         }
+    }
+
+    /// 只改摘要（TASK-045）：后台补取摘要后逐行刷新，内存 + 缓存都写；
+    /// 其余字段原样保留，尤其 hasListUnsubscribe 要传（别学 updateBody
+    /// 把它丢掉——见任务汇报）。
+    private func updateSnippet(id: UUID, snippet: String) {
+        guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
+        guard messages[index].snippet.isEmpty else { return }
+        let old = messages[index]
+        messages[index] = MailMessage(
+            id: old.id, accountId: old.accountId,
+            senderName: old.senderName, senderAddress: old.senderAddress,
+            subject: old.subject, snippet: snippet, body: old.body,
+            date: old.date, isRead: old.isRead, isStarred: old.isStarred,
+            snoozedUntil: old.snoozedUntil, isCompleted: old.isCompleted,
+            doneAt: old.doneAt, hasListUnsubscribe: old.hasListUnsubscribe,
+            imapUID: old.imapUID
+        )
+        if let row = fetchCachedMessage(id: id) {
+            row.snippet = snippet
+            try? context.save()
+        }
+    }
+
+    /// 后台补取摘要（TASK-045）：列表先显示，摘要随后逐行填。
+    /// 只补没摘要的真实邮件（有 imapUID）；演示邮件自带摘要不走这里。
+    /// 取到了写内存 + 缓存，下次启动直接显示，不再补取；
+    /// 取不到（""）的不写，下次同步再试。失败静默，不弹错、不卡列表。
+    /// 各轮不互相取消：重复补取是幂等的（updateSnippet 只写空摘要），
+    /// 快翻页时也不会把上一页没取完的摘要饿死。
+    private func fillSnippets(for list: [MailMessage]) {
+        let targets = list.filter { $0.snippet.isEmpty && $0.imapUID != nil }
+        guard !targets.isEmpty else { return }
+        Task {
+            await withTaskGroup(of: Void.self) { group in
+                var index = 0
+                let limit = min(4, targets.count)
+                while index < limit {
+                    let message = targets[index]
+                    index += 1
+                    group.addTask { await self.fillSnippet(for: message) }
+                }
+                while await group.next() != nil {
+                    if Task.isCancelled { break }
+                    if index < targets.count {
+                        let message = targets[index]
+                        index += 1
+                        group.addTask { await self.fillSnippet(for: message) }
+                    }
+                }
+            }
+        }
+    }
+
+    /// 补一封邮件的摘要：取到了就写，没取到（""）不写。
+    private func fillSnippet(for message: MailMessage) async {
+        guard let uid = message.imapUID,
+              let provider = realProviders[message.accountId] else { return }
+        let snippet = await provider.fetchSnippet(uid: uid)
+        guard !snippet.isEmpty else { return }
+        updateSnippet(id: message.id, snippet: snippet)
     }
 
     /// 纯文本 → 列表摘要（前 100 字）：nonisolated，后台可调（TASK-016）。
