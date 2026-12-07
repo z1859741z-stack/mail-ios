@@ -30,10 +30,12 @@ struct SeagullSkyView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// 海鸥颜色（v2 Main 稿 --gull，TASK-070 对稿统一）：
+    /// 浅 rgba(130,150,180,.55) / 深 白 40%。动画轨迹与大小不动。
     private var gullColor: Color {
         colorScheme == .dark
-            ? Color.white.opacity(0.65)
-            : Color(red: 0.45, green: 0.55, blue: 0.68).opacity(0.75)
+            ? Color.white.opacity(0.4)
+            : Color(red: 130 / 255, green: 150 / 255, blue: 180 / 255).opacity(0.55)
     }
 
     var body: some View {

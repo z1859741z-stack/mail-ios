@@ -114,7 +114,7 @@ struct MessageDetailView: View {
                             attachmentsSection
                         }
                         .id("top")
-                        .padding(.horizontal, ThemeSize.listMargin)
+                        .padding(.horizontal, 24)
                         .padding(.top, 4)
                         .padding(.bottom, 110)
                     }
@@ -136,6 +136,9 @@ struct MessageDetailView: View {
                         scrollViewHeight = height
                     }
                 }
+                // 底部渐隐遮罩（v2 Detail 稿 150，TASK-070）：盖在正文
+                // 之上、底部胶囊之下，不拦截触摸。
+                BottomFadeView(height: 150)
                 if showCapsule {
                     bottomCapsule
                 }
@@ -215,12 +218,12 @@ struct MessageDetailView: View {
     // MARK: - 顶栏
 
     /// 左边圆形返回；右边一个胶囊工具组：星标、翻译、阅读模式、更多。
-    /// v2 Detail 稿：返回 38 玻璃圆，胶囊高 38、按钮各 38 宽、图标 20。
+    /// v2 Detail 稿：返回 38 玻璃圆，胶囊高 38、按钮各 38 宽、图标 22。
     private var topBar: some View {
         HStack {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 20, weight: .semibold))
+                    .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(Color.primaryText)
                     .frame(width: 38, height: 38)
                     .contentShape(Circle())
@@ -231,7 +234,7 @@ struct MessageDetailView: View {
             HStack(spacing: 0) {
                 Button { toggleStar() } label: {
                     Image(systemName: isStarred ? "star.fill" : "star")
-                        .font(.system(size: 20))
+                        .font(.system(size: 22))
                         .foregroundStyle(isStarred ? Color.starGold : Color.primaryText)
                         .frame(width: 38, height: 38)
                         .contentShape(Circle())
@@ -243,7 +246,7 @@ struct MessageDetailView: View {
                 } else {
                     Button { toggleTranslation() } label: {
                         Image(systemName: "translate")
-                            .font(.system(size: 20))
+                            .font(.system(size: 22))
                             .foregroundStyle(Color.primaryText)
                             .frame(width: 38, height: 38)
                             .contentShape(Circle())
@@ -254,7 +257,7 @@ struct MessageDetailView: View {
                 }
                 Button { toggleReadingMode() } label: {
                     Image(systemName: "doc.plaintext")
-                        .font(.system(size: 20))
+                        .font(.system(size: 22))
                         .foregroundStyle(Color.primaryText)
                         .frame(width: 38, height: 38)
                         .contentShape(Circle())
@@ -281,7 +284,7 @@ struct MessageDetailView: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 20))
+                        .font(.system(size: 22))
                         .foregroundStyle(Color.primaryText)
                         .frame(width: 38, height: 38)
                         .contentShape(Circle())
@@ -325,7 +328,7 @@ struct MessageDetailView: View {
                         HStack(spacing: 1) {
                             Text("收件人 \(recipientsSummary)")
                             Image(systemName: showRecipients ? "chevron.up" : "chevron.down")
-                                .font(.system(size: 12, weight: .medium))
+                                .font(.system(size: 14, weight: .medium))
                         }
                         .font(.system(size: 12))
                         .foregroundStyle(Color.weakText)
@@ -502,9 +505,6 @@ struct MessageDetailView: View {
         Group {
             if let detail, !detail.attachments.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("附件（\(detail.attachments.count)）")
-                        .font(ThemeFont.sectionTitle)
-                        .foregroundStyle(Color.weakText)
                     ForEach(detail.attachments) { attachment in
                         if attachment.mimeType.lowercased().hasPrefix("image/") {
                             // 图片附件（TASK-066，v2 Detail 稿）：160 高圆角图卡。
@@ -593,13 +593,22 @@ struct MessageDetailView: View {
                         colors: [Color.imageCardTop, Color.imageCardMid, Color.imageCardBottom],
                         startPoint: .topLeading, endPoint: .bottomTrailing
                     )
+                    // 占位卡文字（v2 Detail 稿）：12 小标签（字距 1、弱化）
+                    // + 22 粗标题（文件名）；小标签是大小或「点按下载」，
+                    // 下载中在小标签行后跟进度。
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Image(systemName: "photo")
-                                .font(.system(size: 16))
-                            Text(attachment.filename)
-                                .font(.system(size: 14, weight: .semibold))
-                                .lineLimit(1)
+                            if let sizeText = attachment.sizeText {
+                                Text(sizeText)
+                                    .font(.system(size: 12))
+                                    .tracking(1)
+                                    .opacity(0.85)
+                            } else if !downloadingAttachmentIds.contains(attachment.id) {
+                                Text("点按下载")
+                                    .font(.system(size: 12))
+                                    .tracking(1)
+                                    .opacity(0.85)
+                            }
                             if downloadingAttachmentIds.contains(attachment.id) {
                                 ProgressView()
                                     .tint(.white)
@@ -609,15 +618,9 @@ struct MessageDetailView: View {
                                 }
                             }
                         }
-                        if let sizeText = attachment.sizeText {
-                            Text(sizeText)
-                                .font(ThemeFont.dateText)
-                                .opacity(0.85)
-                        } else if !downloadingAttachmentIds.contains(attachment.id) {
-                            Text("点按下载")
-                                .font(ThemeFont.dateText)
-                                .opacity(0.85)
-                        }
+                        Text(attachment.filename)
+                            .font(.system(size: 22, weight: .bold))
+                            .lineLimit(1)
                     }
                     .foregroundStyle(.white)
                     .padding(16)

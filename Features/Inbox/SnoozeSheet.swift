@@ -96,15 +96,20 @@ struct SnoozeSheet: View {
                 }
                 .padding(.horizontal, 22)
                 .padding(.vertical, 12)
-                divider
             }
+            // 脚注分隔线（Snooze 稿：说明文字上方有 border-top，TASK-070）。
+            divider
             Text("到点会回到收件箱顶部，并标上「稍后回来」。")
                 .font(.system(size: 12))
                 .foregroundStyle(Color.weakText)
                 .padding(.horizontal, 22)
-                .padding(.vertical, 12)
+                .padding(.top, 12)
+                .padding(.bottom, 18)
         }
-        .background(Color.snoozeSheetBackground)
+        // 面板底色带系统材质模糊（Snooze 稿 backdrop-filter
+        // blur(30px) saturate(1.6)，TASK-070；颜色仍走 --sheet）。
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 34))
+        .background(Color.snoozeSheetBackground, in: RoundedRectangle(cornerRadius: 34))
         .clipShape(RoundedRectangle(cornerRadius: 34))
         .shadow(
             color: Color(red: 10 / 255, green: 20 / 255, blue: 40 / 255, opacity: 0.2),

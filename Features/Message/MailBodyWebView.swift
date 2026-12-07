@@ -162,6 +162,7 @@ enum MailHTML {
         body { font-family: -apple-system, sans-serif; font-size: \(Int(fontSize))px; line-height: 1.7;
                color: #17181A; background: transparent; margin: 0; padding: 0;
                overflow-wrap: break-word; word-break: break-word; }
+        p { margin: 0 0 14px; }
         a { color: inherit; font-weight: 700; text-decoration: underline;
             text-decoration-color: #3A3FA8; text-underline-offset: 3px; }
         img, video { max-width: 100% !important; height: auto !important; border-radius: 12px; }

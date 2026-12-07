@@ -237,7 +237,7 @@ struct InboxView: View {
     var body: some View {
         TabView(selection: $selectedTab) {
             Tab("收件箱", systemImage: "envelope", value: MainTab.inbox) {
-                tabRoot(background: inboxBackground) { inboxList }
+                tabRoot(background: inboxBackground, bottomFadeHeight: 130) { inboxList }
             }
             .badge(unreadCount)
             Tab("稍后", systemImage: "clock", value: .deferred) {
@@ -273,7 +273,7 @@ struct InboxView: View {
             Tab(value: .search, role: .search) {
                 // 搜索 Tab 背景和收件箱同款 v2 顶部三段渐变（TASK-067，
                 // Search 稿和 Main 稿同款；065 的 inboxBackground 就是它）。
-                tabRoot(background: inboxBackground) { searchList }
+                tabRoot(background: inboxBackground, bottomFadeHeight: 130) { searchList }
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -347,12 +347,18 @@ struct InboxView: View {
     /// 其他 Tab 仍用光斑背景（各自任务按 v2 稿再改）。
     private func tabRoot<Content: View, Background: View>(
         background: Background,
+        bottomFadeHeight: CGFloat? = nil,
         @ViewBuilder content: () -> Content
     ) -> some View {
         NavigationStack {
             ZStack {
                 background
                 content()
+                // 底部渐隐遮罩（v2 稿，TASK-070）：盖在列表之上、
+                // 浮动底栏之下，不拦截触摸；只给传了高度的 Tab。
+                if let bottomFadeHeight {
+                    BottomFadeView(height: bottomFadeHeight)
+                }
             }
             .navigationDestination(item: $selectedMessage) { message in
                 MessageDetailView(message: message, store: store)
@@ -397,7 +403,7 @@ struct InboxView: View {
                 }
             }
             if !subscriptionMessages.isEmpty {
-                sectionTitleRow("订阅", count: subscriptionMessages.count)
+                sectionTitleRow("订阅", count: subscriptionMessages.count, topPadding: 20)
                 ForEach(Array(subscriptionMessages.enumerated()), id: \.element.id) { index, message in
                     messageRow(message, index: index)
                 }
@@ -677,17 +683,19 @@ struct InboxView: View {
                     .font(.system(size: 14.5))
                     .foregroundStyle(Color.readTitle)
                 dot(Color.greetingDotPink)
+                    .padding(.leading, 2)
                 Text("\(unreadPersonalCount)")
                     .font(.system(size: 14.5, weight: .medium))
                     .foregroundStyle(Color.primaryText)
                 Text("封来信 和")
                     .font(.system(size: 14.5))
                     .foregroundStyle(Color.readTitle)
-                HStack(spacing: -3) {
+                HStack(spacing: -5) {
                     dot(Color.greetingDotGreen)
                     dot(Color.greetingDotOrange)
                     dot(Color.greetingDotBlue)
                 }
+                .padding(.trailing, 20)
                 Text("\(unreadSubscriptionCount)")
                     .font(.system(size: 14.5, weight: .medium))
                     .foregroundStyle(Color.primaryText)
@@ -740,21 +748,25 @@ struct InboxView: View {
     // MARK: - 列表行
 
     /// 分组标题（TASK-065，v2 Main 稿 .sec）：12.5 弱化灰，
-    /// 左右 24，上 16 下 2；数字与标题隔 5pt，同字重。
+    /// 左右 24，下 2；数字与标题隔 5pt，同字重。
     /// TASK-067：搜索「服务器」一段在查时后面跟「· 还在查找…」
     /// 后缀；收件箱两组和搜索两段共用。
-    private func sectionTitleRow(_ title: String, count: Int, suffix: String? = nil) -> some View {
+    /// TASK-070：上边距按稿——第一组 16、收件箱第二组（订阅）20、
+    /// 搜索服务器组 22；后缀 12pt、与数字隔 4pt。
+    private func sectionTitleRow(_ title: String, count: Int, suffix: String? = nil, topPadding: CGFloat = 16) -> some View {
         HStack(spacing: 5) {
             Text(title)
             Text("\(count)")
             if let suffix {
                 Text(suffix)
+                    .font(.system(size: 12))
+                    .padding(.leading, -1)
             }
         }
         .font(.system(size: 12.5))
         .foregroundStyle(Color.weakText)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 16)
+        .padding(.top, topPadding)
         .listRowInsets(EdgeInsets(top: 0, leading: 24, bottom: 2, trailing: 24))
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
@@ -884,19 +896,31 @@ struct InboxView: View {
     /// 发件人名 14 半粗、日期 12 弱化灰、主题 14（已读次要色、
     /// 未读主色半粗）；没有摘要行，没有未读圆点（未读只看主题）。
     /// TASK-067：`showSnippet` 只给搜索行用（Search 稿有 12.5 弱化灰
-    /// 的片段行，带高亮）；刚从稍后回来的行下标「稍后回来 · 时间」。
+    /// 的片段行，带高亮）；刚从稍后回来的行在发件人名后 inline
+    /// 「稍后回来」（Main 稿 .tag：11.5 弱化灰，TASK-070 对稿统一）。
     private func rowContent(_ message: MailMessage, highlight: String? = nil, showSnippet: Bool = false) -> some View {
         // 发件人名：为空时用地址兜底（同一行内，不另加地址行，TASK-055）。
         let senderDisplayName = message.senderName.isEmpty
             ? message.senderAddress : message.senderName
-        return HStack(spacing: 12) {
+        // 搜索行头像顶对齐（Search 稿 .row：有片段行时头像顶对齐、
+        // margin-top 1）；收件箱行默认居中。
+        return HStack(alignment: showSnippet ? .top : .center, spacing: 12) {
             SenderAvatarView(email: message.senderAddress, name: message.senderName, size: 26)
+                .padding(.top, showSnippet ? 1 : 0)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
                     Self.highlighted(senderDisplayName, query: highlight)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Color.primaryText)
                         .lineLimit(1)
+                    // 刚从稍后回来的邮件（TASK-067，v2 Main 稿 .tag）：
+                    // 发件人名后 inline「稍后回来」，11.5 弱化灰；
+                    // 点开详情后标记清掉，不再显示。
+                    if message.snoozedReturnedAt != nil {
+                        Text("稍后回来")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Color.weakText)
+                    }
                     Spacer()
                     Text(Self.timeText(for: message.date))
                         .font(.system(size: 12))
@@ -920,13 +944,6 @@ struct InboxView: View {
                         .foregroundStyle(Color.weakText)
                         .lineLimit(1)
                 }
-                // 刚从稍后回来的邮件（TASK-067，v2 Snooze 稿）：行下标
-                // 「稍后回来 · 时间」；点开详情后标记清掉，不再显示。
-                if let returnedAt = message.snoozedReturnedAt {
-                    Text("稍后回来 · \(Self.snoozeText(for: returnedAt))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -949,7 +966,7 @@ struct InboxView: View {
             result = result + Text(String(rest[..<range.lowerBound]))
             result = result + Text(String(rest[range]))
                 .foregroundStyle(Color.searchHighlight)
-                .fontWeight(.semibold)
+                .fontWeight(.bold)
             rest = rest[range.upperBound...]
         }
         return result + Text(String(rest))
@@ -1158,7 +1175,7 @@ struct InboxView: View {
         formatter.dateFormat = "HH:mm"
         let time = formatter.string(from: date)
         if calendar.isDateInToday(date) { return "今天 \(time)" }
-        if calendar.isDateInTomorrow(date) { return "明天 \(time)" }
+        if calendar.isDateInTomorrow(date) { return "明早 \(time)" }
         let weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
         if let nextWeek = calendar.date(byAdding: .day, value: 7, to: Date()), date < nextWeek {
             return "\(weekdays[calendar.component(.weekday, from: date) - 1]) \(time)"
@@ -1339,7 +1356,8 @@ struct InboxView: View {
                 if !serverSearchResults.isEmpty {
                     sectionTitleRow(
                         "服务器", count: serverSearchResults.count,
-                        suffix: isServerSearching ? "· 还在查找…" : nil
+                        suffix: isServerSearching ? "· 还在查找…" : nil,
+                        topPadding: 22
                     )
                     ForEach(Array(serverSearchResults.enumerated()), id: \.element.id) { index, message in
                         // 服务器补查到的还没进本地列表：不给左滑操作（TASK-048）。

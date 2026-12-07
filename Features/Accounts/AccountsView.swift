@@ -354,14 +354,34 @@ struct AccountsView: View {
     // MARK: - 外观
 
     /// 外观卡：三段切换（跟随系统 / 浅色 / 深色）+ 减弱动画。
+    /// 三段切换按 Settings 稿 .seg 自绘（TASK-070）：段高 30 圆角 8，
+    /// 选中段 cardb 底 + 阴影（深色选中 白 16%），不用系统 Picker。
     private var appearanceCard: some View {
         card {
-            Picker("外观", selection: $appearance) {
+            HStack(spacing: 0) {
                 ForEach(AppAppearance.allCases) { mode in
-                    Text(mode.title).tag(mode)
+                    Button { appearance = mode } label: {
+                        Text(mode.title)
+                            .font(.system(size: 13, weight: appearance == mode ? .semibold : .regular))
+                            .foregroundStyle(appearance == mode ? Color.primaryText : Color.readTitle)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 30)
+                            .background(
+                                appearance == mode ? Color.settingsSegSelected : .clear,
+                                in: RoundedRectangle(cornerRadius: 8)
+                            )
+                            .shadow(
+                                color: appearance == mode
+                                    ? Color(red: 60 / 255, green: 70 / 255, blue: 95 / 255, opacity: 0.15)
+                                    : .clear,
+                                radius: 3, x: 0, y: 1
+                            )
+                    }
+                    .buttonStyle(.plain)
                 }
             }
-            .pickerStyle(.segmented)
+            .padding(2)
+            .background(Color.chipBackground, in: RoundedRectangle(cornerRadius: 10))
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             divider

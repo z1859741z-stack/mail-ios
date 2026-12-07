@@ -141,7 +141,7 @@ struct ComposeView: View {
                                 fromMenu
                             }
                         }
-                        labeledRow(label: "收件人", labelTopPadding: 14) {
+                        labeledRow(label: "收件人") {
                             recipientField(recipients: $recipients, input: $toInput)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             if !showCc || !showBcc {
@@ -153,16 +153,17 @@ struct ComposeView: View {
                                 .foregroundStyle(Color.weakText)
                                 .buttonStyle(.plain)
                                 .padding(.top, 4)
+                                .frame(minHeight: 32)
                             }
                         }
                         if showCc {
-                            labeledRow(label: "抄送", labelTopPadding: 14) {
+                            labeledRow(label: "抄送") {
                                 recipientField(recipients: $ccRecipients, input: $ccInput)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
                         if showBcc {
-                            labeledRow(label: "密送", labelTopPadding: 14) {
+                            labeledRow(label: "密送") {
                                 recipientField(recipients: $bccRecipients, input: $bccInput)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -374,18 +375,17 @@ struct ComposeView: View {
     // MARK: - 行（TASK-066，v2 Compose 稿）
 
     /// 一行（.fr）：标签 44 宽 13 弱化灰 + 内容，底部分隔线，
-    /// 最小高 46，左右 24。labelTopPadding 让标签和内容首行对齐：
-    /// 单行内容 10，胶囊栏首行 14。
+    /// 最小高 46，左右 24。标签与内容垂直居中（v2 Compose 稿
+    /// .fr align-items:center，TASK-070 对稿统一）。
     private func labeledRow<Content: View>(
-        label: String, labelTopPadding: CGFloat = 10,
+        label: String,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .center, spacing: 10) {
             Text(label)
                 .font(.system(size: 13))
                 .foregroundStyle(Color.weakText)
                 .frame(width: 44, alignment: .leading)
-                .padding(.top, labelTopPadding)
             content()
         }
         .padding(.horizontal, 24)
@@ -409,8 +409,10 @@ struct ComposeView: View {
             }
         } label: {
             HStack(spacing: 7) {
+                // 发件账号色点固定 #2F7BD6（v2 Compose 稿，TASK-070 对稿统一），
+                // 不用账号自有颜色。
                 Circle()
-                    .fill(selectedAccount?.color ?? Color(red: 47 / 255, green: 123 / 255, blue: 214 / 255))
+                    .fill(Color(red: 47 / 255, green: 123 / 255, blue: 214 / 255))
                     .frame(width: 8, height: 8)
                 Text(selectedAccount?.emailAddress ?? "请选择账号")
                     .font(.system(size: 14))
