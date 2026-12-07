@@ -46,6 +46,15 @@ jobs:
           ! grep -rq "\.clipped()" Features/Inbox/InboxView.swift || fail "R13 InboxView 里有 clipped()，会裁掉头部控件"
           zip -qry MailApp-unsigned.ipa Payload
           ls -la MailApp-unsigned.ipa
+      - name: 包里的版号必须等于 project.yml（R14）
+        run: |
+          P=Payload/MailApp.app/Info.plist
+          V=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" $P)
+          B=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" $P)
+          EB=$(grep -E '^ +CURRENT_PROJECT_VERSION:' project.yml | head -1 | awk '{print $2}')
+          EM=$(grep -E '^ +MARKETING_VERSION:' project.yml | head -1 | awk '{print $2}')
+          echo "ipa: $V ($B)  want: $EM ($EB)"
+          [ "$V" = "$EM" ] && [ "$B" = "$EB" ] || { echo "包里版号不对"; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
           name: MailApp-unsigned-ipa
