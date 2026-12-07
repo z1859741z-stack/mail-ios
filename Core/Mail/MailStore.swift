@@ -985,16 +985,23 @@ final class MailStore {
 
     /// 按需取一个附件的数据（TASK-033）：只下这一个 part，不整封取。
     /// 演示模式没有附件（plainOnly），不会走到这里；没接真实账号时抛错。
-    func fetchAttachmentData(message: MailMessage, attachment: MailAttachment) async throws -> Data {
+    /// TASK-041：分块取，每取完一块调一次 onProgress（已取原始字节数，
+    /// 总原始字节数；总数取不到时为 nil），调用方据此显示真实百分比。
+    func fetchAttachmentData(
+        message: MailMessage, attachment: MailAttachment,
+        onProgress: (@Sendable @MainActor (Int, Int?) -> Void)? = nil
+    ) async throws -> Data {
         guard let provider = realProviders[message.accountId] else {
             throw SwiftMailProvider.RealMailError.messageNotFound
         }
         if let uid = message.imapUID {
             return try await provider.fetchAttachmentData(
-                uid: uid, section: attachment.section, encoding: attachment.encoding)
+                uid: uid, section: attachment.section, encoding: attachment.encoding,
+                totalBytes: attachment.size, onProgress: onProgress)
         }
         return try await provider.fetchAttachmentData(
-            id: message.id, section: attachment.section, encoding: attachment.encoding)
+            id: message.id, section: attachment.section, encoding: attachment.encoding,
+            totalBytes: attachment.size, onProgress: onProgress)
     }
 
     /// 先走网络取，失败再读缓存，最后才用列表里已有的正文（Mock 才有）。

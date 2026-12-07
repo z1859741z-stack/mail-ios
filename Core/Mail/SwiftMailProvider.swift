@@ -31,6 +31,11 @@ actor SwiftMailProvider: MailProvider {
 
     let account: Account
 
+    /// 附件分块下载的块大小（TASK-041）：256KB。块越小进度越平滑、
+    /// 取消响应越快；每块是一次 IMAP FETCH，同一连接上顺序发，
+    /// 不另开连接。
+    private static let attachmentChunkBytes = 256 * 1024
+
     /// 抓列表时记下的信头：正文按 id / UID 取，不用再列一次。
     private var infosById: [UUID: MessageInfo] = [:]
     private var infosByUID: [UInt32: MessageInfo] = [:]
@@ -447,18 +452,34 @@ actor SwiftMailProvider: MailProvider {
     ///（BODY.PEEK，不标已读），按 part 的编码解码后返回；
     /// 不经过整封下载。section 是 MailAttachment.section（"2"、"1.2"），
     /// encoding 是它的 Content-Transfer-Encoding。
-    func fetchAttachmentData(id: UUID, section: String, encoding: String?) async throws -> Data {
+    /// TASK-041：改成分块取（见私有方法），每取完一块调一次
+    /// onProgress（已取原始字节数，总原始字节数；总数取不到时为 nil）。
+    /// totalBytes 是 BODYSTRUCTURE 报的编码后大小（MailAttachment.size），
+    /// 与分块取回的原始字节数同一口径，可做进度分母。
+    func fetchAttachmentData(
+        id: UUID, section: String, encoding: String?,
+        totalBytes: Int? = nil,
+        onProgress: (@Sendable @MainActor (Int, Int?) -> Void)? = nil
+    ) async throws -> Data {
         guard let info = infosById[id] else {
             throw RealMailError.messageNotFound
         }
-        return try await fetchAttachmentData(info: info, section: section, encoding: encoding)
+        return try await fetchAttachmentData(
+            info: info, section: section, encoding: encoding,
+            totalBytes: totalBytes, onProgress: onProgress)
     }
 
     /// 按 UID 取附件：字典里没有时先按 UID 向服务器补取信头（TASK-044），
     /// App 重启后字典为空也能取；只在服务器上确实没有这封时才报错。
-    func fetchAttachmentData(uid: UInt32, section: String, encoding: String?) async throws -> Data {
+    func fetchAttachmentData(
+        uid: UInt32, section: String, encoding: String?,
+        totalBytes: Int? = nil,
+        onProgress: (@Sendable @MainActor (Int, Int?) -> Void)? = nil
+    ) async throws -> Data {
         let info = try await resolveInfo(uid: uid)
-        return try await fetchAttachmentData(info: info, section: section, encoding: encoding)
+        return try await fetchAttachmentData(
+            info: info, section: section, encoding: encoding,
+            totalBytes: totalBytes, onProgress: onProgress)
     }
 
     /// 取一封邮件的列表摘要（TASK-045）：只取正文前 300 字节，
@@ -508,8 +529,16 @@ actor SwiftMailProvider: MailProvider {
             ?? parts.first { isText($0, "text/html") }
     }
 
+    /// TASK-041：分块取一个附件的原始数据（BODY.PEEK[section]<offset.count>，
+    /// 不标已读），每块 256KB；取完拼起来一次解码后返回。
+    /// 块边界不影响解码（解码只看拼好的完整数据，与原来整取一次解码等价）。
+    /// 总数已知时按总数封顶，不往总数之外取；未知时取到短块/空块为止。
+    /// 每取完一块调一次 onProgress；取消在块之间检查，不再取下一块，
+    /// 已取的块直接丢掉（不写临时文件）。
     private func fetchAttachmentData(
-        info: MessageInfo, section: String, encoding: String?
+        info: MessageInfo, section: String, encoding: String?,
+        totalBytes: Int? = nil,
+        onProgress: (@Sendable @MainActor (Int, Int?) -> Void)? = nil
     ) async throws -> Data {
         guard let settings = Self.serverSettings(for: account.type, emailAddress: account.emailAddress) else {
             throw RealMailError.unsupportedAccountType
@@ -527,7 +556,32 @@ actor SwiftMailProvider: MailProvider {
                 contentType: "application/octet-stream",
                 encoding: encoding
             )
-            return try await server.fetchAndDecodeMessagePartData(messageInfo: info, part: part)
+            var raw = Data()
+            var offset = 0
+            while totalBytes == nil || offset < totalBytes! {
+                try Task.checkCancellation()
+                let count = totalBytes.map { min(Self.attachmentChunkBytes, $0 - offset) }
+                    ?? Self.attachmentChunkBytes
+                let chunk: Data
+                if let uid = info.uid {
+                    chunk = try await server.fetchPart(
+                        section: part.section, of: UID(uid), offset: offset, count: count)
+                } else {
+                    chunk = try await server.fetchPart(
+                        section: part.section, of: info.sequenceNumber, offset: offset, count: count)
+                }
+                if chunk.isEmpty { break }
+                raw.append(chunk)
+                offset += chunk.count
+                await onProgress?(offset, totalBytes)
+                if chunk.count < count { break }
+            }
+            var partWithData = part
+            partWithData.data = raw
+            guard let decoded = partWithData.decodedData() else {
+                throw RealMailError.networkFailed("附件数据解码失败")
+            }
+            return decoded
         } catch let error as CancellationError {
             // 用户点的取消：原样透传，调用方静默回 idle，别包成网络错。
             throw error
