@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-047 详情页：订阅邮件给退订入口（用 List-Unsubscribe 头）
 
