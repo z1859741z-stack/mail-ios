@@ -752,7 +752,8 @@ final class MailStore {
             fromAddress: account.emailAddress,
             toAddresses: recipients,
             subject: subject,
-            body: body
+            body: body,
+            attachmentCount: attachments.count
         ))
         try? context.save()
         loadSent()

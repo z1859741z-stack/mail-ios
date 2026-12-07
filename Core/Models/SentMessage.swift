@@ -13,6 +13,9 @@ final class SentMessage {
     var subject: String
     var body: String
     var date: Date
+    /// 附件个数（TASK-058）：只记个数，不记附件数据、不记文件名、不进日志。
+    /// 老记录没有这个字段，默认 0。
+    var attachmentCount: Int = 0
 
     init(
         id: UUID = UUID(),
@@ -21,7 +24,8 @@ final class SentMessage {
         toAddresses: [String],
         subject: String,
         body: String,
-        date: Date = Date()
+        date: Date = Date(),
+        attachmentCount: Int = 0
     ) {
         self.id = id
         self.accountId = accountId
@@ -30,5 +34,6 @@ final class SentMessage {
         self.subject = subject
         self.body = body
         self.date = date
+        self.attachmentCount = attachmentCount
     }
 }
