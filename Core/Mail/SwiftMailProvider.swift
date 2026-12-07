@@ -334,10 +334,11 @@ actor SwiftMailProvider: MailProvider {
         }
     }
 
-    /// 取详情页要的整套数据（TASK-008）：HTML 正文、纯文本、内嵌图片、
-    /// 附件、收件人/抄送。`fetchMessage` 整封取下，各 part 的 data 都在；
-    /// 内嵌图片和附件的 data 由调用方按需用（cid 替换成 data URL、
-    /// 附件点开才写临时文件）。
+    /// 取详情页要的整套数据（TASK-008，TASK-033 改为按需取附件）：
+    /// 先只取 BODYSTRUCTURE（不取任何 part 的数据），再只取正文 part
+    /// 和内嵌图片 part 的数据；附件只留元数据（文件名、大小、类型、
+    /// part 号、编码），点开才按 section 单取（fetchAttachmentData）。
+    /// 内嵌图片的 data 由调用方按需用（cid 替换成 data URL）。
     func fetchMessageDetail(id: UUID) async throws -> MessageDetail {
         guard let info = infosById[id] else {
             throw RealMailError.messageNotFound
@@ -364,7 +365,12 @@ actor SwiftMailProvider: MailProvider {
             defer { Task { try? await server.logout() } }
             try await login(server: server)
             _ = try await server.selectMailbox("INBOX")
-            let message = try await server.fetchMessage(from: info)
+            // TASK-033：BODYSTRUCTURE 只给结构不给数据；正文 part 和
+            // 内嵌图片 part 再单取（BODY.PEEK，不标已读），附件不动。
+            // 这样大附件不会在打开详情时就整封下下来占内存。
+            var parts = try await fetchStructure(server: server, info: info)
+            try await fillDisplayParts(server: server, info: info, parts: &parts)
+            let message = Message(header: info, parts: parts)
             // 内嵌图片：contentId 去掉尖括号，与 HTML 里 `cid:xxx` 的 xxx 对齐；
             // 没数据的 part 跳过（详情页留原引用，加载失败显示占位）。
             let inlineImages = message.cids.compactMap { part -> MessageDetail.InlineImage? in
@@ -381,7 +387,9 @@ actor SwiftMailProvider: MailProvider {
                     filename: part.suggestedFilename,
                     size: part.size,
                     mimeType: Self.baseMimeType(part.contentType),
-                    data: part.decodedData()
+                    data: nil,
+                    section: part.section.description,
+                    encoding: part.encoding
                 )
             }
             return MessageDetail(
@@ -395,6 +403,103 @@ actor SwiftMailProvider: MailProvider {
         } catch {
             throw Self.mapError(error)
         }
+    }
+
+    /// 按需取一个附件的数据（TASK-033）：只取这一个 MIME part
+    ///（BODY.PEEK，不标已读），按 part 的编码解码后返回；
+    /// 不经过整封下载。section 是 MailAttachment.section（"2"、"1.2"），
+    /// encoding 是它的 Content-Transfer-Encoding。
+    func fetchAttachmentData(id: UUID, section: String, encoding: String?) async throws -> Data {
+        guard let info = infosById[id] else {
+            throw RealMailError.messageNotFound
+        }
+        return try await fetchAttachmentData(info: info, section: section, encoding: encoding)
+    }
+
+    /// 按 UID 取附件：App 重启后内存里的 id 映射没了，缓存里还留着 UID，
+    /// 用这个接着取。
+    func fetchAttachmentData(uid: UInt32, section: String, encoding: String?) async throws -> Data {
+        guard let info = infosByUID[uid] else {
+            throw RealMailError.messageNotFound
+        }
+        return try await fetchAttachmentData(info: info, section: section, encoding: encoding)
+    }
+
+    private func fetchAttachmentData(
+        info: MessageInfo, section: String, encoding: String?
+    ) async throws -> Data {
+        guard let settings = Self.serverSettings(for: account.type) else {
+            throw RealMailError.unsupportedAccountType
+        }
+        let server = IMAPServer(host: settings.host, port: settings.port)
+        do {
+            try await server.connect()
+            defer { Task { try? await server.logout() } }
+            try await login(server: server)
+            _ = try await server.selectMailbox("INBOX")
+            // 只取这一个 part 的原始数据，再按编码解码；
+            // MessagePart 只用来带 section + encoding，不取别的。
+            let part = MessagePart(
+                sectionString: section,
+                contentType: "application/octet-stream",
+                encoding: encoding
+            )
+            return try await server.fetchAndDecodeMessagePartData(messageInfo: info, part: part)
+        } catch is CancellationError {
+            // 用户点的取消：原样透传，调用方静默回 idle，别包成网络错。
+            throw
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    /// 只取结构（BODYSTRUCTURE）：有 UID 用 UID，否则用序列号
+    ///（与 fetchMessage 同款做法）。
+    private func fetchStructure(server: IMAPServer, info: MessageInfo) async throws -> [MessagePart] {
+        if let uid = info.uid {
+            return try await server.fetchStructure(uid)
+        }
+        return try await server.fetchStructure(info.sequenceNumber)
+    }
+
+    /// 只取正文 part 和内嵌图片 part 的数据（raw，仍带传输编码，
+    /// 调用方的 textContent / decodedData() 再解码；附件不动）。
+    /// 有 UID 用 UID，否则用序列号。单个 part 取失败不让整封详情挂掉：
+    /// 没数据的 part 跳过，正文退到 preview（TASK-008 的老 fallback）。
+    private func fillDisplayParts(
+        server: IMAPServer, info: MessageInfo, parts: inout [MessagePart]
+    ) async throws {
+        if let uid = info.uid {
+            try await fillDisplayParts(server: server, identifier: uid, parts: &parts)
+        } else {
+            try await fillDisplayParts(server: server, identifier: info.sequenceNumber, parts: &parts)
+        }
+    }
+
+    private func fillDisplayParts<T: MessageIdentifier>(
+        server: IMAPServer, identifier: T, parts: inout [MessagePart]
+    ) async throws {
+        for index in parts.indices {
+            let part = parts[index]
+            guard isDisplayPart(part) else { continue }
+            do {
+                parts[index].data = try await server.fetchPart(section: part.section, of: identifier)
+            } catch is CancellationError {
+                throw
+            } catch {
+                // 单个 part 取失败不让整封详情挂掉：没数据的 part 跳过。
+            }
+        }
+    }
+
+    /// 正文 part（text/plain、text/html，非附件）和内嵌图片 part
+    ///（有 Content-ID）：详情页打开就要显示，必须跟着正文一起取。
+    /// 其余 part（附件）不动，点开才单取。判定与 Message.bodies / cids 同款。
+    private func isDisplayPart(_ part: MessagePart) -> Bool {
+        let type = part.contentType.lowercased()
+        let isBody = (type.hasPrefix("text/plain") || type.hasPrefix("text/html"))
+            && part.disposition?.lowercased() != "attachment"
+        return isBody || part.contentId != nil
     }
 
     /// "text/html; charset=utf-8" → "text/html"。
