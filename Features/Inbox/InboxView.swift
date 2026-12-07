@@ -118,10 +118,13 @@ struct InboxView: View {
     /// 正文、摘要，中文按包含匹配，不区分大小写。
     /// 注意：正文只在打开过详情（已下载进缓存）的邮件上有，没打开过的
     /// 只靠主题/发件人/摘要命中；这是任务定的「只搜本地」范围。
+    /// 账号筛选（TASK-029）：选了账号只留该账号的结果，选「全部」恢复全量；
+    /// 与收件箱共用同一个 selectedAccountId。
     private var searchResults: [MailMessage] {
         let query = searchQuery
         guard !query.isEmpty else { return [] }
         return store.messages
+            .filter { selectedAccountId == nil || $0.accountId == selectedAccountId }
             .filter { Self.matchesSearch($0, query: query) }
             .sorted { $0.date > $1.date }
     }
@@ -417,30 +420,7 @@ struct InboxView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("设置")
 
-            // 账号筛选（TASK-014，R9）：顶栏只放一个胶囊，点开菜单选账号，
-            // 不再平铺「QQ」等各账号。
-            Menu {
-                Picker("账号", selection: $selectedAccountId) {
-                    Text("全部").tag(nil as UUID?)
-                    ForEach(store.displayAccounts) { account in
-                        Text(shortName(for: account)).tag(account.id as UUID?)
-                    }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Circle().fill(selectedAccountColor).frame(width: 8, height: 8)
-                    Text(selectedAccountLabel)
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background {
-                    Capsule().fill(Color.primary.opacity(0.10))
-                }
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.primary)
+            accountFilterMenu
 
             Spacer()
 
@@ -457,6 +437,34 @@ struct InboxView: View {
             .accessibilityLabel("写信")
         }
         .padding(.horizontal, 16)
+    }
+
+    /// 账号筛选胶囊（TASK-014，R9；TASK-029 复用到搜索 Tab）：
+    /// 顶栏只放一个胶囊，点开菜单选账号，不再平铺「QQ」等各账号。
+    /// 收件箱和搜索共用同一个 selectedAccountId，选了账号两边一起筛。
+    private var accountFilterMenu: some View {
+        Menu {
+            Picker("账号", selection: $selectedAccountId) {
+                Text("全部").tag(nil as UUID?)
+                ForEach(store.displayAccounts) { account in
+                    Text(shortName(for: account)).tag(account.id as UUID?)
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Circle().fill(selectedAccountColor).frame(width: 8, height: 8)
+                Text(selectedAccountLabel)
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background {
+                Capsule().fill(Color.primary.opacity(0.10))
+            }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
     }
 
     /// 当前选中的账号在胶囊里显示的名字。
@@ -884,6 +892,12 @@ struct InboxView: View {
                 .fontWeight(.semibold)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            // 账号筛选（TASK-029）：复用收件箱顶栏的胶囊菜单，共用
+            // selectedAccountId；只筛搜索结果，不触发 IMAP 拉取。
+            accountFilterMenu
+                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 4, trailing: 16))
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
             if searchQuery.isEmpty {
