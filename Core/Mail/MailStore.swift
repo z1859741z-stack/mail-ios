@@ -717,10 +717,11 @@ final class MailStore {
     /// 成功后在本地记一条已发送（服务器已发送箱同步以后再说）。
     /// 演示模式下不发：不发起任何 SMTP 请求。
     /// 附件数据只过内存：不进 SwiftData（SentMessage 不记附件）、不进日志。
-    /// 抄送/密送（TASK-057）：抄送和密送地址只发、不记进本地 SentMessage；
-    /// 密送尤其绝不进 SentMessage、绝不进日志。服务器已发送箱那份
-    /// APPEND 副本自带 Cc 头（Bcc 头只在发件人自己的已发送箱里），见
-    /// SwiftMailSender 的注释。
+    /// 抄送/密送（TASK-064，改了 TASK-057 的口径）：抄送和密送地址记进
+    /// 本地 SentMessage，只在自己已发送详情页里显示；密送不写进信头、
+    /// 不进日志、不显示在列表/小组件/别处。小组件不读已发送记录。
+    /// 服务器已发送箱那份 APPEND 副本自带 Cc 头（Bcc 头只在发件人
+    /// 自己的已发送箱里），见 SwiftMailSender 的注释。
     func sendMail(from account: Account, toText: String, ccText: String = "", bccText: String = "", subject: String, body: String, attachments: [Attachment] = []) async -> String? {
         if demoMode {
             return "演示模式已开启，关闭演示模式后才能发送邮件"
@@ -753,7 +754,9 @@ final class MailStore {
             toAddresses: recipients,
             subject: subject,
             body: body,
-            attachmentCount: attachments.count
+            attachmentCount: attachments.count,
+            ccAddresses: cc,
+            bccAddresses: bcc
         ))
         try? context.save()
         loadSent()
