@@ -24,11 +24,11 @@ status: review
 
 ## 汇报
 
-给 Hark：已处理 Tab 的邮件要不要给「稍后」？本轮没给，理由：`store.deferMessage` 只设 `snoozedUntil`、不清 `isCompleted`，`deferredMessages` 的筛选也不排除已完成——给了会让同一封同时出现在「稍后」和「已处理」两个 Tab，到点回来也还是已完成，等于没稍后。要给就得改 store（稍后时清完成标记，等于取消完成 + 稍后）；但真实已归档的邮件（有 imapUID）取消完成有 TASK-026 那个坑（服务器上已移出 INBOX，本地清标记会让它消失），这点也得一起定。已起草 TASK-062（等定）。
+给 Hark：已处理 Tab 的邮件要不要给「稍后」？本轮没给，理由：`store.deferMessage` 只设 `snoozedUntil`、不清 `isCompleted`，`deferredMessages` 的筛选也不排除已完成——给了会让同一封同时出现在「稍后」和「已处理」两个 Tab，到点回来也还是已完成，等于没稍后。要给就得改 store（稍后时清完成标记，等于取消完成 + 稍后）；但真实已归档的邮件（有 imapUID）取消完成有 TASK-026 那个坑（服务器上已移出 INBOX，本地清标记会让它消失），这点也得一起定。已起草 TASK-063（等定）。
 
 改了哪些文件：
 - Features/Inbox/InboxView.swift：TASK-055 的长按菜单从 `messageRow` 抽成共用的 `rowContextMenu(for:swipeStyle:)`，收件箱主列表行改调它（行为不变），`simpleRow` 加上 `.contextMenu` 调它。分档：稍后 / 星标 Tab（swipeStyle .deferred / .inbox）五项全有；搜索补查结果（.search）只给只读项——复制地址，未读的再给「标为已读」（`markRead` 认 serverSearchMessages；`markUnread` 不认，已读的就不给切换，点了也没用），不给星标/稍后/删除（删了会真删服务器上的邮件、撤销又把它塞回收件箱，见 TASK-048）；已处理 Tab（.done）给复制/已读切换/星标/删除，不给「稍后」（见上面）。删除仍走现有 `deleteMessage`（5 秒撤销）。「取消完成」没进菜单，仍只在左滑里（菜单保持和收件箱一致）；「取消稍后」同样仍只在左滑里，菜单里的「稍后」在稍后 Tab 是改时间。
-- tasks/TASK-062.md：起草的下一个任务（已处理 Tab 的邮件允许稍后，status: todo，等 Hark 定）。
+- tasks/TASK-063.md：起草的下一个任务（已处理 Tab 的邮件允许稍后，status: todo，等 Hark 定）。
 
 对照 docs/REGRESSIONS.md 自查：没动开屏、底栏、图标、最低版本、演示模式、问候语、顶栏、126/yeah.net 分流、uid 路径；收件箱主列表行的菜单行为没变（只是把原有代码抽成共用方法）；左滑/右滑没动；点按变淡（透明度 0.6）和入场动画没动。
 

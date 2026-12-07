@@ -1,6 +1,6 @@
 status: todo
 
-# TASK-062 已处理 Tab 的邮件允许稍后（等 Hark 定）
+# TASK-063 已处理 Tab 的邮件允许稍后（等 Hark 定）
 
 背景：TASK-059 核对筛选逻辑后决定已处理 Tab 的长按菜单不给「稍后」：
 `store.deferMessage` 只设 `snoozedUntil`、不清 `isCompleted`，
