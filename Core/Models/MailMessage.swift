@@ -27,6 +27,10 @@ struct MailMessage: Identifiable, Hashable {
     ///（`.slim` + `headerFields: ["List-Unsubscribe"]`），
     /// 缓存（CachedMessage）不存它，下次同步重新取。
     var hasListUnsubscribe: Bool
+    /// 是否带 List-Id 头（TASK-039）：同上，只在内存里，缓存不存。
+    var hasListId: Bool
+    /// Precedence 头是不是 bulk（TASK-039）：同上，只在内存里，缓存不存。
+    var hasPrecedenceBulk: Bool
     let imapUID: UInt32?
 
     init(
@@ -38,6 +42,8 @@ struct MailMessage: Identifiable, Hashable {
         isCompleted: Bool = false,
         doneAt: Date? = nil,
         hasListUnsubscribe: Bool = false,
+        hasListId: Bool = false,
+        hasPrecedenceBulk: Bool = false,
         imapUID: UInt32? = nil
     ) {
         self.id = id
@@ -54,6 +60,8 @@ struct MailMessage: Identifiable, Hashable {
         self.isCompleted = isCompleted
         self.doneAt = doneAt
         self.hasListUnsubscribe = hasListUnsubscribe
+        self.hasListId = hasListId
+        self.hasPrecedenceBulk = hasPrecedenceBulk
         self.imapUID = imapUID
     }
 }

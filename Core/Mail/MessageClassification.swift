@@ -23,14 +23,16 @@ enum MailCategory: String, CaseIterable, Identifiable {
 
 /// 邮件分类启发式（本地规则，不调服务器接口）。
 ///
-/// 「订阅」判定有两个信号，任一命中即订阅：发件人地址像群发/通知类
-/// 地址，或带 `List-Unsubscribe` 头（TASK-037：列表拉取时随信封一起
-/// 取，见 `SwiftMailProvider.fetchInboxPage`；没有该头的按老规则）。
+/// 「订阅」判定有四个信号，任一命中即订阅：带 `List-Unsubscribe` 头
+///（TASK-037）、带 `List-Id` 头、Precedence: bulk 头（TASK-039），
+///或发件人地址像群发/通知类地址（noreply 等，见 isSubscriptionSender，
+///TASK-039 核实过：noreply 本来就已覆盖，不用另加）。
 extension MailMessage {
 
     /// 是否订阅类邮件（通知/营销/Newsletter）。
     var isSubscription: Bool {
-        hasListUnsubscribe || Self.isSubscriptionSender(senderAddress)
+        hasListUnsubscribe || hasListId || hasPrecedenceBulk
+            || Self.isSubscriptionSender(senderAddress)
     }
 
     /// 按发件人地址判定：本地部分像群发地址即订阅。
@@ -66,9 +68,10 @@ extension MailMessage {
     /// 3. 发件本地部分像系统通知（noreply、notify、verify…）→ 通知。
     /// 4. 发件域名是银行、运营商、电商订单/物流、系统通知类 → 通知。
     /// 5. 其余群发地址（isSubscriptionSender）→ 推广。
-    /// 6. 带 List-Unsubscribe 头 → 推广（TASK-037：放最后，只提拔
-    ///    之前都没命中的邮件；银行/运营商通知即使带退订头也仍是通知，
-    ///    已回复过的地址仍是人，别把正常邮件扔进推广）。
+    /// 6. 带 List-Unsubscribe / List-Id / Precedence: bulk 头 → 推广
+    ///    （TASK-037、TASK-039：放最后，只提拔之前都没命中的邮件；
+    ///    银行/运营商通知即使带这些头也仍是通知，已回复过的地址仍是人，
+    ///    别把正常邮件扔进推广）。
     /// 7. 都不命中 → 人（默认归人，别把正常邮件扔进推广）。
     func category(repliedAddresses: Set<String>) -> MailCategory {
         let address = senderAddress.lowercased()
@@ -80,7 +83,7 @@ extension MailMessage {
         if Self.isNotificationLocalPart(local) { return .notification }
         if Self.isNotificationDomain(domain) { return .notification }
         if Self.isSubscriptionSender(senderAddress) { return .promotion }
-        if hasListUnsubscribe { return .promotion }
+        if hasListUnsubscribe || hasListId || hasPrecedenceBulk { return .promotion }
         return .personal
     }
 
