@@ -52,6 +52,8 @@ struct InboxView: View {
     @State private var headerBaseline: CGFloat?
     @State private var pullArmed = false
     @State private var isRefreshing = false
+    /// 全部标为已读进行中（TASK-053）：逐封标时按钮置灰防重入。
+    @State private var isMarkingAllRead = false
 
     // MARK: - 派生数据
 
@@ -101,6 +103,13 @@ struct InboxView: View {
 
     private var unreadCount: Int {
         accountMessages.filter { !$0.isRead && $0.snoozedUntil == nil }.count
+    }
+
+    /// 当前收件箱列表里可见的未读（TASK-053）：来信 + 订阅两组；
+    /// 账号筛选、分类筛选、仅看未读三层都已叠加；已稍后/已完成的
+    /// 本来就不在列表里，不会被误标。
+    private var visibleUnreadMessages: [MailMessage] {
+        (personalMessages + subscriptionMessages).filter { !$0.isRead }
     }
 
     private var starredMessages: [MailMessage] {
@@ -393,8 +402,40 @@ struct InboxView: View {
                 categoryPicker
                 // 仅看未读（TASK-030）：分类切换下面，默认关；与账号筛选、
                 // 分类筛选叠加生效，只影响收件箱列表显示。
-                Toggle("仅看未读", isOn: $showUnreadOnly)
-                    .padding(.horizontal, 16)
+                // 全部标为已读（TASK-053）：同一行右侧；当前列表没有未读时
+                // 不显示。样式和顶栏账号胶囊一致（Capsule + 10% 主色填充），
+                // 不新加玻璃层（TASK-036 玻璃清单）。
+                HStack {
+                    Toggle("仅看未读", isOn: $showUnreadOnly)
+                    Spacer()
+                    if !visibleUnreadMessages.isEmpty {
+                        Button {
+                            markAllRead()
+                        } label: {
+                            HStack(spacing: 4) {
+                                if isMarkingAllRead {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                } else {
+                                    Image(systemName: "envelope.open")
+                                }
+                                Text("全部标为已读")
+                                    .font(.subheadline)
+                                    .fontWeight(.semibold)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background {
+                                Capsule().fill(Color.primary.opacity(0.10))
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.primary)
+                        .disabled(isMarkingAllRead)
+                        .accessibilityLabel("全部标为已读，共 \(visibleUnreadMessages.count) 封未读")
+                    }
+                }
+                .padding(.horizontal, 16)
             }
             // 顶栏 + 问候区入场（TASK-019）：开屏退场后 0.06 秒淡入上移。
             .entranceAppear(appeared: entranceAppeared, delay: 0.06)
@@ -824,6 +865,26 @@ struct InboxView: View {
     private func deleteMessage(_ message: MailMessage) {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         store.deleteMessage(message)
+    }
+
+    /// 全部标为已读（TASK-053）：只标当前列表可见的未读（`visibleUnreadMessages`，
+    /// 账号/分类/仅看未读三层筛选都已叠加）；逐封走现有 `markRead`
+    /// （内存 + 缓存立即改，服务器同步失败进待同步队列，离线不报错）。
+    /// 每标一封让出一次主线程，行上未读点随标随消；失败的单封不拦整批。
+    /// 注意：`markRead` 本身不抛错，失败只进待同步队列，调用层拿不到
+    /// 单封失败数，所以汇报里没有失败数（见汇报）。
+    private func markAllRead() {
+        let targets = visibleUnreadMessages
+        guard !targets.isEmpty, !isMarkingAllRead else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        isMarkingAllRead = true
+        Task {
+            for message in targets {
+                store.markRead(message)
+                await Task.yield()
+            }
+            isMarkingAllRead = false
+        }
     }
 
     // MARK: - 删除 toast（TASK-014）
