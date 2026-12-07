@@ -175,6 +175,8 @@ final class MailStore {
         }
         try? context.save()
         try? KeychainStore.deleteAll(accountId: account.id)
+        // 待同步队列（TASK-024）：这个账号的操作作废（账号都没了），一起清掉。
+        pendingSyncOps.removeAll { $0.accountId == account.id }
         loadAccounts()
         messages.removeAll { $0.accountId == account.id }
     }
@@ -206,16 +208,14 @@ final class MailStore {
         Task {
             do {
                 try await provider.setFlags(uid: uid, flags: [.seen], operation: .add)
+                // 成功：队列里同类的旧操作作废（用户又点了一次，以这次为准）。
+                self.removePendingOps(messageId: message.id, kind: .seen)
             } catch {
-                // 失败回滚：本地改回未读 + 缓存改回 + 轻提示（与删除同一套做法）。
-                if let i = messages.firstIndex(where: { $0.id == message.id }) {
-                    messages[i].isRead = false
-                }
-                if let row = fetchCachedMessage(id: message.id) {
-                    row.isRead = false
-                    try? context.save()
-                }
-                showFlagError("标已读失败，已恢复未读状态")
+                // 失败不回滚：本地保持已读，操作记进待同步队列，
+                // 下次联网成功后自动重试；成功不打扰用户（TASK-024）。
+                self.enqueuePendingOp(.setSeen(
+                    messageId: message.id, accountId: message.accountId, uid: uid, add: true
+                ))
             }
         }
     }
@@ -229,6 +229,9 @@ final class MailStore {
             row.isRead = false
             try? context.save()
         }
+        // 用户最新的操作为准：队列里没补发的标已读作废（TASK-024），
+        // 否则重试会把这封又标回已读。
+        removePendingOps(messageId: message.id, kind: .seen)
     }
 
     // MARK: - 完成（TASK-008：标已读 + 从收件箱移走）
@@ -300,16 +303,14 @@ final class MailStore {
                 try await provider.setFlags(
                     uid: uid, flags: [.flagged], operation: starred ? .add : .remove
                 )
+                // 成功：队列里同类的旧操作作废（用户又点了一次，以这次为准）。
+                self.removePendingOps(messageId: message.id, kind: .flagged)
             } catch {
-                // 失败回滚：本地改回原值 + 缓存改回 + 轻提示。
-                if let i = messages.firstIndex(where: { $0.id == message.id }) {
-                    messages[i].isStarred = !starred
-                }
-                if let row = fetchCachedMessage(id: message.id) {
-                    row.isStarred = !starred
-                    try? context.save()
-                }
-                showFlagError(starred ? "星标同步失败，已取消星标" : "取消星标失败，已恢复星标")
+                // 失败不回滚：本地保持新状态，操作记进待同步队列，
+                // 下次联网成功后自动重试；成功不打扰用户（TASK-024）。
+                self.enqueuePendingOp(.setFlagged(
+                    messageId: message.id, accountId: message.accountId, uid: uid, add: starred
+                ))
             }
         }
     }
@@ -480,18 +481,168 @@ final class MailStore {
               let provider = realProviders[message.accountId] else { return }
         do {
             try await provider.moveToTrash(uid: uid)
+            // 删成功了：队列里这封邮件的 flag 操作作废（已进废纸篓，不用再同步）。
+            removePendingOps(messageId: message.id, kind: .seen)
+            removePendingOps(messageId: message.id, kind: .flagged)
         } catch {
             committedDeletions.remove(message.id)
-            messages.append(message)
-            messages.sort { $0.date > $1.date }
-            upsertCache(message)
-            try? context.save()
-            deleteError = "删除失败，已恢复这封邮件"
+            // 失败不回滚：本地保持已删除，操作记进待同步队列，
+            // 下次联网成功后自动重试；成功不打扰用户（TASK-024）。
+            enqueuePendingOp(.delete(
+                messageId: message.id, accountId: message.accountId, uid: uid
+            ))
+        }
+    }
+
+    // MARK: - 待同步队列（TASK-024）
+
+    /// 失败的删除提交 / flag 同步记在这里，下次联网成功后自动重试一次。
+    /// 只放内存，不持久化（任务定的范围；是否持久化等 Hark 定）。
+    private var pendingSyncOps: [PendingSyncOp] = []
+
+    /// 待同步的操作：操作类型、邮件 id、UID、账号。
+    private enum PendingSyncOp {
+        case delete(messageId: UUID, accountId: UUID, uid: UInt32)
+        case setSeen(messageId: UUID, accountId: UUID, uid: UInt32, add: Bool)
+        case setFlagged(messageId: UUID, accountId: UUID, uid: UInt32, add: Bool)
+
+        /// 同类操作：标已读 / 星标各算一类，删除单独一类。
+        enum Kind: Equatable { case delete, seen, flagged }
+
+        var messageId: UUID {
+            switch self {
+            case .delete(let id, _, _), .setSeen(let id, _, _, _), .setFlagged(let id, _, _, _):
+                return id
+            }
+        }
+        var accountId: UUID {
+            switch self {
+            case .delete(_, let accountId, _), .setSeen(_, let accountId, _, _),
+                 .setFlagged(_, let accountId, _, _):
+                return accountId
+            }
+        }
+        var uid: UInt32 {
+            switch self {
+            case .delete(_, _, let uid), .setSeen(_, _, let uid, _),
+                 .setFlagged(_, _, let uid, _):
+                return uid
+            }
+        }
+        var kind: Kind {
+            switch self {
+            case .delete: return .delete
+            case .setSeen: return .seen
+            case .setFlagged: return .flagged
+            }
+        }
+    }
+
+    /// 待同步队列里记着的删除 id：同步时先别把这些带回来。
+    private var pendingDeleteIds: Set<UUID> {
+        Set(pendingSyncOps.filter { $0.kind == .delete }.map(\.messageId))
+    }
+
+    /// 记一条待同步操作：同一封邮件的新操作顶掉旧的（用户最新的为准）；
+    /// 删除顶掉该邮件的全部旧操作（删了就不用再同步它的 flag）。
+    private func enqueuePendingOp(_ op: PendingSyncOp) {
+        if op.kind == .delete {
+            pendingSyncOps.removeAll { $0.messageId == op.messageId }
+        } else {
+            pendingSyncOps.removeAll { $0.messageId == op.messageId && $0.kind == op.kind }
+        }
+        pendingSyncOps.append(op)
+    }
+
+    /// 去掉某封邮件某类待同步操作（手动又改了一次，或服务器已同步成功）。
+    private func removePendingOps(messageId: UUID, kind: PendingSyncOp.Kind) {
+        pendingSyncOps.removeAll { $0.messageId == messageId && $0.kind == kind }
+    }
+
+    /// 待同步队列重试：fetchInbox 成功后调（说明联网已通），
+    /// 每条最多重试一次；仍失败就从队列去掉并轻提示一次，不无限重试。
+    /// 成功不打扰用户。
+    private func retryPendingOps() async {
+        guard !pendingSyncOps.isEmpty else { return }
+        let ops = pendingSyncOps
+        pendingSyncOps.removeAll()
+        for op in ops {
+            guard let provider = realProviders[op.accountId] else {
+                continue  // 账号已删，操作作废，静默丢弃。
+            }
+            do {
+                switch op {
+                case .delete(_, _, let uid):
+                    try await provider.moveToTrash(uid: uid)
+                case .setSeen(_, _, let uid, let add):
+                    try await provider.setFlags(uid: uid, flags: [.seen], operation: add ? .add : .remove)
+                case .setFlagged(_, _, let uid, let add):
+                    try await provider.setFlags(uid: uid, flags: [.flagged], operation: add ? .add : .remove)
+                }
+            } catch {
+                rollbackPendingOp(op)
+                showRetryError(for: op)
+            }
+        }
+    }
+
+    /// 重试失败的回滚：flag 改回操作前的值（只在用户之后没再改过时才回滚，
+    /// 否则会把用户最新的操作冲掉）；删除不回滚——内容已不在本地，
+    /// 下次同步会从服务器带回来（服务器为准）。
+    private func rollbackPendingOp(_ op: PendingSyncOp) {
+        switch op {
+        case .delete:
+            break
+        case .setSeen(let messageId, _, _, let add):
+            if let i = messages.firstIndex(where: { $0.id == messageId }),
+               messages[i].isRead == add {
+                messages[i].isRead = !add
+            }
+            if let row = fetchCachedMessage(id: messageId), row.isRead == add {
+                row.isRead = !add
+                try? context.save()
+            }
+        case .setFlagged(let messageId, _, _, let add):
+            if let i = messages.firstIndex(where: { $0.id == messageId }),
+               messages[i].isStarred == add {
+                messages[i].isStarred = !add
+            }
+            if let row = fetchCachedMessage(id: messageId), row.isStarred == add {
+                row.isStarred = !add
+                try? context.save()
+            }
+        }
+    }
+
+    /// 待同步队列：把队列里的已读/星标意图贴到刚同步回来的列表上
+    ///（本地为准，直到重试成功或丢弃）。
+    private func applyPendingFlagOps(to list: inout [MailMessage]) {
+        guard !pendingSyncOps.isEmpty else { return }
+        for op in pendingSyncOps {
+            guard let i = list.firstIndex(where: { $0.id == op.messageId }) else { continue }
+            switch op {
+            case .setSeen(_, _, _, let add):
+                list[i].isRead = add
+            case .setFlagged(_, _, _, let add):
+                list[i].isStarred = add
+            case .delete:
+                break
+            }
+        }
+    }
+
+    /// 重试失败的轻提示：只提示一次，不重复；5 秒后自动消失。
+    private func showRetryError(for op: PendingSyncOp) {
+        switch op.kind {
+        case .delete:
+            deleteError = "删除同步失败，邮件会在下次同步后重新出现"
             let shown = deleteError
             Task {
                 try? await Task.sleep(for: .seconds(5))
                 if deleteError == shown { deleteError = nil }
             }
+        case .seen, .flagged:
+            showFlagError("同步失败，状态没有保存到服务器")
         }
     }
 
@@ -562,7 +713,9 @@ final class MailStore {
         isLoadingMore = true
         defer { isLoadingMore = false }
         let page = await fetchPageFromServer(page: loadedPages)
-        let fresh = page.messages.filter { $0.id != pendingDeletion?.id }
+        let fresh = page.messages.filter {
+            $0.id != pendingDeletion?.id && !pendingDeleteIds.contains($0.id)
+        }
         if fresh.isEmpty {
             hasMorePages = false
             if let error = page.errors.first { lastSyncError = error }
@@ -643,12 +796,20 @@ final class MailStore {
         // 3. 合并：服务器为准；5 秒撤销窗口内的待删邮件不 resurrect
         //（本地待提交操作优先，见 ARCHITECTURE「冲突规则」）。
         var merged = page.messages.filter { $0.id != pendingDeletion?.id }
+        // 待同步队列（TASK-024）：队列里记着的删除还没补发，服务器上
+        // 还在收件箱，这次同步先别把它带回来，等重试成功后再消失；
+        // 重试失败丢弃后，下次同步自然带回来（服务器为准）。
+        merged.removeAll { pendingDeleteIds.contains($0.id) }
         // 同步关掉的账号：不拉取，但把它的缓存并进来（TASK-012），
         // 否则下面全量替换会让它已缓存的邮件从列表里消失。
         for account in accounts where !account.syncEnabled {
             merged.append(contentsOf: cachedMessages(accountId: account.id))
         }
         merged.sort { $0.date > $1.date }
+        // 待同步队列（TASK-024）：队列里记着的已读/星标还没补发，
+        // 刚同步回来的状态按队列里的意图贴回去，否则这次同步会把
+        // 用户刚点的状态冲回服务器的旧值。
+        applyPendingFlagOps(to: &merged)
         messages = merged
         cache(messages: merged)
         applyCachedSnooze(to: &messages)
@@ -657,6 +818,11 @@ final class MailStore {
         lastSyncError = page.errors.isEmpty ? nil : page.errors.joined(separator: "；")
         loadedPages = 1
         hasMorePages = page.perAccountCounts.contains { $0 >= Self.inboxPageSize }
+        // 待同步队列（TASK-024）：这次同步通了（不是全员网络错），
+        // 说明联网已通，按顺序重试队列里的操作。
+        if !page.allFailedWithNetworkError {
+            await retryPendingOps()
+        }
         if page.allFailedWithNetworkError { scheduleSyncRetry() }
     }
 
