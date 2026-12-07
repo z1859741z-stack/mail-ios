@@ -1,0 +1,91 @@
+{
+  "artboards": [
+    {
+      "file": "Main.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "收件箱"
+    },
+    {
+      "file": "Swipe.dc.html",
+      "x": 470,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "左滑 · 撤销 · 底栏收起"
+    },
+    {
+      "file": "Detail.dc.html",
+      "x": 940,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "邮件详情"
+    },
+    {
+      "file": "Compose.dc.html",
+      "x": 1410,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "写信"
+    },
+    {
+      "file": "Search.dc.html",
+      "x": 1880,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "搜索"
+    },
+    {
+      "file": "Snooze.dc.html",
+      "x": 0,
+      "y": 1264,
+      "w": 390,
+      "h": 844,
+      "title": "稍后"
+    },
+    {
+      "file": "Settings.dc.html",
+      "x": 470,
+      "y": 1264,
+      "w": 390,
+      "h": 1000,
+      "title": "设置（长页）"
+    },
+    {
+      "file": "Widget.dc.html",
+      "x": 940,
+      "y": 1264,
+      "w": 390,
+      "h": 480,
+      "title": "小组件"
+    }
+  ],
+  "annotations": [
+    {
+      "id": "t1",
+      "x": 0,
+      "y": -260,
+      "w": 240,
+      "maxW": 2270,
+      "text": "主流程 · 收件箱 / 左滑 / 详情 / 写信 / 搜索",
+      "kind": "title1"
+    },
+    {
+      "id": "t2",
+      "x": 0,
+      "y": 1004,
+      "w": 240,
+      "maxW": 1330,
+      "text": "弹层与配套 · 稍后 / 设置 / 小组件",
+      "kind": "title1"
+    }
+  ],
+  "launch": {
+    "view": "canvas"
+  }
+}

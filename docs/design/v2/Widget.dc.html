@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>小组件</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.p{--ink:#17181A;--ink2:#4B4F55;--weak:#666A70;--wbg:rgba(255,255,255,.84);--wline:rgba(120,125,135,.16);--ok:#2E7D4F;
+position:relative;width:390px;height:480px;overflow:hidden;box-sizing:border-box;color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Noto Sans SC",system-ui,sans-serif;background:radial-gradient(260px 260px at 15% 10%,#A9C9EC,transparent 70%),radial-gradient(260px 260px at 90% 90%,#C5B8EA,transparent 70%),linear-gradient(160deg,#C9DCF2,#DCD6F0)}
+.p.dark{--ink:#ECEDEF;--ink2:#B4B7BC;--weak:#8A8E94;--wbg:rgba(38,40,46,.82);--wline:rgba(255,255,255,.1);--ok:#7FD0A0;background:radial-gradient(260px 260px at 15% 10%,#2B4A72,transparent 70%),radial-gradient(260px 260px at 90% 90%,#40356B,transparent 70%),linear-gradient(160deg,#141B28,#1B1A2B)}
+.p *{box-sizing:border-box}
+.w{position:absolute;border-radius:24px;background:var(--wbg);backdrop-filter:blur(24px) saturate(1.5);-webkit-backdrop-filter:blur(24px) saturate(1.5);box-shadow:0 8px 28px rgba(30,40,70,.16);overflow:hidden}
+.ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.av{width:22px;height:22px;border-radius:50%;flex:none;color:#fff;font-weight:600;font-size:11px;display:flex;align-items:center;justify-content:center}
+.mr{display:flex;gap:10px;align-items:center}
+.n{font-size:13px;font-weight:600}
+.s{font-size:12.5px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t{margin-left:auto;font-size:11px;color:var(--weak)}
+</style>
+</helmet>
+<div class="p {{themeCls}}">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="3.2"></rect><path d="m4.5 8 7.5 5.2L19.5 8"></path></symbol>
+<symbol id="i-ok" viewBox="0 0 24 24"><path d="m5.5 12.5 4.2 4.2 8.8-9.2"></path></symbol>
+</svg>
+
+<div class="w" style="left:26px;top:30px;width:338px;height:158px;padding:14px 18px">
+  <div style="display:flex;align-items:center;justify-content:space-between;color:var(--weak);font-size:12px;font-weight:600"><span style="display:flex;align-items:center;gap:5px"><svg class="ic"><use href="#i-mail"></use></svg>邮箱</span><span style="color:var(--ink)">3 封未读</span></div>
+  <div style="margin-top:12px;display:flex;flex-direction:column;gap:11px">
+    <div class="mr"><div class="av" style="background:#C9788B">何</div><div style="flex:1;min-width:0"><div style="display:flex"><span class="n">何佳怡</span><span class="t">20:41</span></div><div class="s">搬家那天能来搭把手吗</div></div></div>
+    <div class="mr"><div class="av" style="background:#D08A52">速</div><div style="flex:1;min-width:0"><div style="display:flex"><span class="n">速达快递</span><span class="t">19:02</span></div><div class="s">你的包裹已送达</div></div></div>
+    <div class="mr"><div class="av" style="background:#6C8EBF">王</div><div style="flex:1;min-width:0"><div style="display:flex"><span class="n">王磊</span><span class="t">18:20</span></div><div class="s">生日快乐！</div></div></div>
+  </div>
+</div>
+
+<div class="w" style="left:26px;top:216px;width:158px;height:158px;padding:14px 16px;display:flex;flex-direction:column">
+  <div style="display:flex;align-items:center;gap:5px;color:var(--weak);font-size:12px;font-weight:600"><svg class="ic"><use href="#i-mail"></use></svg>邮箱</div>
+  <div style="margin-top:6px;display:flex;align-items:baseline;gap:4px"><span style="font-size:40px;font-weight:700;line-height:1">3</span><span style="font-size:13px;color:var(--ink2)">封未读</span></div>
+  <div style="margin-top:auto"><div class="n">何佳怡</div><div class="s" style="white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">搬家那天能来搭把手吗</div></div>
+</div>
+
+<div class="w" style="left:206px;top:216px;width:158px;height:158px;padding:14px 16px;display:flex;flex-direction:column">
+  <div style="display:flex;align-items:center;gap:5px;color:var(--weak);font-size:12px;font-weight:600"><svg class="ic"><use href="#i-mail"></use></svg>邮箱</div>
+  <div style="margin:auto 0;display:flex;flex-direction:column;align-items:flex-start;gap:8px"><span style="width:36px;height:36px;border-radius:50%;background:rgba(46,125,79,.16);color:var(--ok);display:flex;align-items:center;justify-content:center"><svg class="ic" style="width:20px;height:20px;stroke-width:2"><use href="#i-ok"></use></svg></span><div><div style="font-size:15px;font-weight:600">都看完了</div><div class="s" style="margin-top:2px">没有未读邮件</div></div></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false,"section":"外观"},"$preview":{"width":390,"height":480}}'>
+class Component extends DCLogic {
+  renderVals() { return { themeCls: this.props.dark ? 'dark' : '' }; }
+}
+</script>
+</body>
+</html>

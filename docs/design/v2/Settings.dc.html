@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>设置</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.p{--bg:#F4F5F8;--ink:#17181A;--ink2:#4B4F55;--weak:#686C73;--line:rgba(120,125,135,.14);--card:rgba(255,255,255,.9);--cardb:rgba(255,255,255,1);--chip:rgba(60,70,95,.08);--accent:#2460C4;--on:#2E9E57;--off:rgba(120,125,135,.28);--top:#DDE2EB;
+position:relative;width:390px;height:1000px;overflow:hidden;box-sizing:border-box;color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Noto Sans SC",system-ui,sans-serif;background:linear-gradient(to bottom,var(--top) 0,var(--bg) 18%)}
+.p.dark{--bg:#0E1013;--ink:#ECEDEF;--ink2:#B4B7BC;--weak:#8A8E94;--line:rgba(255,255,255,.08);--card:rgba(44,46,52,.7);--cardb:rgba(255,255,255,.08);--chip:rgba(255,255,255,.1);--accent:#7FB0F5;--on:#3DBB6A;--off:rgba(255,255,255,.18);--top:#23272F}
+.p *{box-sizing:border-box}
+.p button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.gl{padding:0 24px;margin:22px 0 7px;font-size:12.5px;color:var(--weak)}
+.card{margin:0 16px;border-radius:18px;background:var(--card);border:1px solid var(--cardb);box-shadow:0 1px 2px rgba(60,70,95,.05)}
+.r{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 16px}
+.r+.r{border-top:1px solid var(--line)}
+.rt{flex:1;min-width:0;font-size:14.5px}
+.rs{font-size:12px;color:var(--weak);margin-top:1px}
+.tile{width:28px;height:28px;border-radius:8px;color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
+.sw{width:42px;height:26px;border-radius:13px;background:var(--off);position:relative;flex:none}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.sw.on{background:var(--on)}
+.sw.on::after{left:18px}
+.ft{padding:7px 24px 0;font-size:12px;line-height:1.5;color:var(--weak)}
+.seg{display:flex;background:var(--chip);border-radius:10px;padding:2px;margin:10px 16px}
+.seg span{flex:1;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--ink2)}
+.seg span.on{background:var(--cardb);color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(60,70,95,.15)}
+.p.dark .seg span.on{background:rgba(255,255,255,.16)}
+</style>
+</helmet>
+<div class="p {{themeCls}}">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"></path></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"></path></symbol>
+<symbol id="i-ok" viewBox="0 0 24 24"><path d="m5.5 12.5 4.2 4.2 8.8-9.2"></path></symbol>
+</svg>
+
+<div style="padding-top:10px">
+  <div style="width:36px;height:5px;border-radius:3px;background:var(--line);margin:0 auto"></div>
+  <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 20px 0">
+    <span style="width:44px"></span>
+    <span style="font-size:15px;font-weight:600">设置</span>
+    <button style="width:44px;text-align:right;font-size:14.5px;font-weight:600;color:var(--accent)">完成</button>
+  </div>
+
+  <div style="display:flex;align-items:center;gap:14px;padding:22px 24px 0">
+    <div style="width:52px;height:52px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#CFE6FA,#7DB0E6 60%,#5E94D6);box-shadow:0 2px 12px rgba(80,130,200,.35);display:flex;align-items:center;justify-content:center"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1E3A64" stroke-width="1.8" stroke-linecap="round"><path d="M8.5 9.5v1.5M15.5 9.5v1.5M8.5 14.5c1.8 1.8 5.2 1.8 7 0"></path></svg></div>
+    <div style="flex:1"><div style="font-size:17px;font-weight:600">阿远</div><div class="rs">问候区显示的名字</div></div>
+    <svg class="ic" style="color:var(--weak)"><use href="#i-chev"></use></svg>
+  </div>
+
+  <div class="gl">账号</div>
+  <div class="card">
+    <div class="r"><span class="tile" style="background:#2F7BD6">O</span><div class="rt">Outlook<div class="rs">yuan@example.com</div></div><span class="sw on" role="switch" aria-checked="true" aria-label="同步 Outlook"></span></div>
+    <div class="r"><span class="tile" style="background:#3E9BD8">Q</span><div class="rt">QQ 邮箱<div class="rs">12345678@example.org</div></div><span class="sw on" role="switch" aria-checked="true" aria-label="同步 QQ 邮箱"></span></div>
+    <div class="r"><span class="tile" style="background:#D9544D">网</span><div class="rt">网易 163<div class="rs">yuan@example.net</div></div><span class="sw" role="switch" aria-checked="false" aria-label="同步 网易 163"></span></div>
+    <button class="r" style="width:100%;color:var(--accent);font-weight:500"><svg class="ic" style="width:20px;height:20px"><use href="#i-plus"></use></svg><span class="rt" style="text-align:left">添加账号</span></button>
+  </div>
+  <div class="ft">支持 QQ、Gmail、Outlook 和网易邮箱。凭据只保存在本机钥匙串。</div>
+
+  <div class="gl">外观</div>
+  <div class="card">
+    <div class="seg"><span>跟随系统</span><span class="on">浅色</span><span>深色</span></div>
+    <div class="r"><div class="rt">减弱动画</div><span class="sw" role="switch" aria-checked="false" aria-label="减弱动画"></span></div>
+  </div>
+
+  <div class="gl">隐私与显示</div>
+  <div class="card">
+    <div class="r"><div class="rt">加载远程头像</div><span class="sw on" role="switch" aria-checked="true" aria-label="加载远程头像"></span></div>
+    <div class="r"><div class="rt">加载远程图片</div><span class="sw" role="switch" aria-checked="false" aria-label="加载远程图片"></span></div>
+  </div>
+  <div class="ft">关掉后不向 Gravatar 和发件域名请求头像，正文里的远程图片也不加载，防追踪像素。</div>
+
+  <div class="gl">通知</div>
+  <div class="card">
+    <div class="r"><div class="rt">后台刷新</div><span class="sw on" role="switch" aria-checked="true" aria-label="后台刷新"></span></div>
+    <div class="r"><div class="rt">通知与角标</div><span style="font-size:13.5px;color:var(--on);display:flex;align-items:center;gap:4px"><svg class="ic" style="width:16px;height:16px"><use href="#i-ok"></use></svg>已开启</span></div>
+  </div>
+
+  <div class="gl">演示模式</div>
+  <div class="card">
+    <div class="r"><div class="rt">只显示虚构邮件</div><span class="sw on" role="switch" aria-checked="true" aria-label="演示模式"></span></div>
+  </div>
+  <div class="ft">开着时不读取真实邮件、不联网。关掉后才显示真实账号的邮件，切换不会删除任何数据。</div>
+
+  <div style="text-align:center;font-size:12px;color:var(--weak);margin-top:28px">邮箱 1.0（7）</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false,"section":"外观"},"$preview":{"width":390,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() { return { themeCls: this.props.dark ? 'dark' : '' }; }
+}
+</script>
+</body>
+</html>

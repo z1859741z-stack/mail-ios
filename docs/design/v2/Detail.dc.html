@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>邮件详情</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.p{--bg:#FFFFFF;--ink:#17181A;--ink2:#4B4F55;--weak:#686C73;--line:rgba(120,125,135,.14);--glass:rgba(255,255,255,.78);--glassb:rgba(255,255,255,.95);--shadow:0 6px 24px rgba(60,70,95,.12),0 1px 2px rgba(60,70,95,.06);--chip:rgba(60,70,95,.08);--link:#3A3FA8;
+position:relative;width:390px;height:844px;overflow:hidden;box-sizing:border-box;color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Noto Sans SC",system-ui,sans-serif;background:var(--bg)}
+.p.dark{--bg:#0E1013;--ink:#ECEDEF;--ink2:#B4B7BC;--weak:#8A8E94;--line:rgba(255,255,255,.08);--glass:rgba(44,46,52,.75);--glassb:rgba(255,255,255,.12);--shadow:0 6px 24px rgba(0,0,0,.45);--chip:rgba(255,255,255,.1);--link:#A9B0FF}
+.p *{box-sizing:border-box}
+.p button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.glass{background:var(--glass);backdrop-filter:blur(22px) saturate(1.6);-webkit-backdrop-filter:blur(22px) saturate(1.6);border:1px solid var(--glassb);box-shadow:var(--shadow)}
+.ic{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.tb{width:38px;height:38px;display:flex;align-items:center;justify-content:center}
+.bd{font-size:15px;line-height:1.7;margin:0 0 14px}
+.bd a{color:var(--ink);font-weight:700;text-decoration:underline;text-decoration-color:var(--link);text-underline-offset:3px}
+</style>
+</helmet>
+<div class="p {{themeCls}}">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-back" viewBox="0 0 24 24"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"></path></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.8 2.4 5 5.5.8-4 3.9.95 5.5L12 16.4l-4.85 2.6.95-5.5-4-3.9 5.5-.8z"></path></symbol>
+<symbol id="i-trans" viewBox="0 0 24 24"><path d="M4 6h9M8.5 4v2M6 6c.5 3 2.5 5.5 6 7M12 6c-.5 3-3 6-7 7.5"></path><path d="m13 20 3.5-8 3.5 8M14.2 17.5h4.6"></path></symbol>
+<symbol id="i-read" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M8.5 9.5h7M8.5 12h7M8.5 14.5h4"></path></symbol>
+<symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.2"></circle><circle cx="12" cy="12" r="1.2"></circle><circle cx="18.5" cy="12" r="1.2"></circle></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"></circle><path d="M12 7.6V12l3 1.8"></path></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m5.5 12.5 4.2 4.2 8.8-9.2"></path></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"></path></symbol>
+</svg>
+
+<div style="position:absolute;left:0;right:0;top:58px;padding:0 20px;display:flex;align-items:center;justify-content:space-between;z-index:2">
+  <button class="glass tb" aria-label="返回" style="border-radius:50%"><svg class="ic"><use href="#i-back"></use></svg></button>
+  <div class="glass" style="height:38px;border-radius:19px;display:flex;padding:0 6px;gap:0">
+    <button class="tb" aria-label="星标" style="width:38px"><svg class="ic"><use href="#i-star"></use></svg></button>
+    <button class="tb" aria-label="翻译" style="width:38px"><svg class="ic"><use href="#i-trans"></use></svg></button>
+    <button class="tb" aria-label="阅读模式" style="width:38px"><svg class="ic"><use href="#i-read"></use></svg></button>
+    <button class="tb" aria-label="更多" style="width:38px"><svg class="ic"><use href="#i-more"></use></svg></button>
+  </div>
+</div>
+
+<div style="position:absolute;left:0;right:0;top:116px;bottom:0;overflow:hidden;padding:0 24px">
+  <h1 style="margin:0;font-size:20px;line-height:1.35;font-weight:600">搬家那天能来搭把手吗 📦</h1>
+  <div style="display:flex;align-items:center;gap:12px;margin-top:20px">
+    <div style="width:36px;height:36px;border-radius:50%;background:#C9788B;color:#fff;font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center;flex:none">何</div>
+    <div style="flex:1;min-width:0">
+      <div style="font-size:14.5px;font-weight:500">何佳怡</div>
+      <button style="font-size:12px;color:var(--weak);margin-top:0;display:flex;align-items:center;gap:1px;min-height:20px">收件人 我<svg class="ic" style="width:14px;height:14px"><use href="#i-chev"></use></svg></button>
+    </div>
+    <div style="font-size:12px;color:var(--weak);align-self:flex-start;margin-top:3px">20:41</div>
+  </div>
+  <div style="height:22px"></div>
+  <p class="bd">你好：</p>
+  <p class="bd">下个月 5 号搬家，东西不多，就几个箱子和一张桌子，两个人一趟就能搬完。中午我请你吃饭，地方你定。 😄</p>
+  <p class="bd">新家的<a href="#">平面图</a>我放在下面了，你看看桌子往哪边放比较合适。能来的话回我一声就行。</p>
+  <div style="height:160px;border-radius:14px;background:linear-gradient(135deg,#1F3A5F,#3C6E8F 55%,#9DBFCB);display:flex;align-items:flex-end;padding:16px;color:#fff;margin-top:6px"><div><div style="font-size:12px;opacity:.85;letter-spacing:1px">新家 · 平面图</div><div style="font-size:22px;font-weight:700;margin-top:2px">3 号楼 2 单元 502</div></div></div>
+</div>
+
+<div style="position:absolute;left:0;right:0;bottom:0;height:150px;background:linear-gradient(to top,var(--bg) 30%,transparent);pointer-events:none"></div>
+
+<div class="glass" style="position:absolute;left:50%;margin-left:-92px;bottom:28px;width:184px;height:46px;border-radius:23px;display:flex;align-items:center;padding:5px">
+  <button style="flex:1;height:36px;border-radius:18px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:13.5px;font-weight:500"><svg class="ic" style="width:18px;height:18px"><use href="#i-clock"></use></svg>稍后</button>
+  <span style="width:1px;height:26px;background:var(--line)"></span>
+  <button style="flex:1;height:36px;border-radius:18px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:13.5px;font-weight:500"><svg class="ic" style="width:18px;height:18px"><use href="#i-check"></use></svg>完成</button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false,"section":"外观"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return { themeCls: this.props.dark ? 'dark' : '' }; }
+}
+</script>
+</body>
+</html>

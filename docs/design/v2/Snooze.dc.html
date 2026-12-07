@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>稍后</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.p{--bg:#FFFFFF;--ink:#17181A;--ink2:#4B4F55;--weak:#686C73;--line:rgba(120,125,135,.14);--chip:rgba(60,70,95,.08);--sheet:rgba(255,255,255,.94);--later:#4F7C64;
+position:relative;width:390px;height:844px;overflow:hidden;box-sizing:border-box;color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Noto Sans SC",system-ui,sans-serif;background:linear-gradient(to bottom,#DDE2EB 0,#EEF0F5 15%,var(--bg) 38%)}
+.p.dark{--bg:#0E1013;--ink:#ECEDEF;--ink2:#B4B7BC;--weak:#8A8E94;--line:rgba(255,255,255,.08);--chip:rgba(255,255,255,.1);--sheet:rgba(34,36,41,.94);--later:#8FB8A0}
+.p *{box-sizing:border-box}
+.p button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.bgrow{display:flex;gap:12px;padding:9px 24px;align-items:center}
+.bgav{width:26px;height:26px;border-radius:50%;flex:none}
+.opt{width:100%;display:flex;align-items:center;gap:14px;height:56px;padding:0 22px;text-align:left}
+.opt+.opt{border-top:1px solid var(--line)}
+.oi{width:34px;height:34px;border-radius:50%;background:rgba(110,154,130,.18);color:var(--later);display:flex;align-items:center;justify-content:center;flex:none}
+.ot{flex:1;font-size:15px;font-weight:500}
+.od{font-size:13px;color:var(--weak)}
+</style>
+</helmet>
+<div class="p {{themeCls}}">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.2A7.8 7.8 0 0 1 9.8 4.5a7.8 7.8 0 1 0 9.7 9.7z"></path></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><path d="M5 16.5h14M8 16.5a4 4 0 0 1 8 0M12 6v2.5M5.6 9.6l1.7 1.7M18.4 9.6l-1.7 1.7M3 12.5h2M19 12.5h2"></path></symbol>
+<symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="3.5"></rect><path d="M4.5 10h15M8.5 3.8v3.4M15.5 3.8v3.4"></path></symbol>
+<symbol id="i-pick" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"></circle><path d="M12 7.6V12l3 1.8"></path></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"></path></symbol>
+</svg>
+
+<div style="position:absolute;left:0;right:0;top:70px;filter:blur(1.5px)">
+  <sc-for list="{{rows}}" as="r" hint-placeholder-count="9">
+    <div class="bgrow"><div class="bgav" style="background:{{r.c}}"></div><div style="flex:1"><div style="height:9px;width:{{r.w}}px;border-radius:5px;background:var(--ink);opacity:.55"></div><div style="height:8px;width:{{r.w2}}px;border-radius:4px;background:var(--ink);opacity:.18;margin-top:9px"></div></div></div>
+  </sc-for>
+</div>
+<div style="position:absolute;inset:0;background:rgba(14,18,28,.28)"></div>
+
+<div role="dialog" aria-label="稍后" style="position:absolute;left:8px;right:8px;bottom:8px;border-radius:34px;background:var(--sheet);backdrop-filter:blur(30px) saturate(1.6);-webkit-backdrop-filter:blur(30px) saturate(1.6);box-shadow:0 -10px 40px rgba(10,20,40,.2);padding:10px 0 14px">
+  <div style="width:36px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 14px"></div>
+  <div style="padding:0 22px 14px">
+    <div style="font-size:17px;font-weight:600">稍后回来</div>
+    <div style="font-size:13px;color:var(--weak);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">何佳怡 · 搬家那天能来搭把手吗</div>
+  </div>
+  <div style="border-top:1px solid var(--line)">
+    <button class="opt"><span class="oi"><svg class="ic"><use href="#i-moon"></use></svg></span><span class="ot">今晚</span><span class="od">21:00</span></button>
+    <button class="opt"><span class="oi"><svg class="ic"><use href="#i-sun"></use></svg></span><span class="ot">明早</span><span class="od">明天 8:00</span></button>
+    <button class="opt"><span class="oi"><svg class="ic"><use href="#i-cal"></use></svg></span><span class="ot">下周</span><span class="od">12 月 14 日 8:00</span></button>
+    <button class="opt"><span class="oi"><svg class="ic"><use href="#i-pick"></use></svg></span><span class="ot">自选时间</span><svg class="ic" style="width:16px;height:16px;color:var(--weak)"><use href="#i-chev"></use></svg></button>
+  </div>
+  <div style="padding:12px 22px 4px;font-size:12px;color:var(--weak);border-top:1px solid var(--line)">到点会回到收件箱顶部，并标上「稍后回来」。</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false,"section":"外观"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const cs = ['#C9788B', '#6C8EBF', '#8A7DB8', '#5E9C94', '#D08A52', '#7C8A5E', '#B5675A', '#5A7BA3', '#9A8466'];
+    const ws = [90, 120, 100, 150, 80, 130, 110, 95, 140];
+    return { themeCls: this.props.dark ? 'dark' : '', rows: cs.map((c, i) => ({ c, w: ws[i], w2: 190 + (i % 3) * 40 })) };
+  }
+}
+</script>
+</body>
+</html>
