@@ -228,6 +228,20 @@ struct InboxView: View {
                 store.refreshIfNeeded()
             }
         }
+        // 点通知进详情（TASK-018）：通知代理把邮件 id 写进 store，
+        // 这里等邮件进列表后打开；冷启动点通知时同步还没跑完，
+        // messages 变化时会再试一次。
+        .onChange(of: store.pendingDeepLinkMessageId) { _, id in openDeepLink(id) }
+        .onChange(of: store.messages) { _, _ in openDeepLink(store.pendingDeepLinkMessageId) }
+    }
+
+    /// 点通知进详情（TASK-018）：邮件在列表里就切回收件箱 Tab 并打开详情；
+    /// 还没进列表（同步没跑完）就先留着，等下次 messages 变化再试。
+    private func openDeepLink(_ id: UUID?) {
+        guard let id, let message = store.messages.first(where: { $0.id == id }) else { return }
+        selectedTab = .inbox
+        selectedMessage = message
+        store.pendingDeepLinkMessageId = nil
     }
 
     /// 一个 Tab 的根：背景光斑 + NavigationStack，详情用 zoom 过渡。

@@ -29,6 +29,9 @@ final class MailStore {
         return accounts.isEmpty ? mockProvider.accounts : accounts
     }
     var messages: [MailMessage] = []
+    /// 点通知进详情（TASK-018）：通知代理把邮件 id 写这里，
+    /// InboxView 看到后打开对应详情，再清掉。
+    var pendingDeepLinkMessageId: UUID?
     /// 已发送的本地记录，按时间倒序。
     var sentMessages: [SentMessage] = []
     /// 待删除：本地已移出、5 秒撤销窗口内还没提交到服务器的邮件（TASK-014）。
@@ -841,6 +844,14 @@ final class MailStore {
     /// 纯文本 → 列表摘要（前 100 字）：nonisolated，后台可调（TASK-016）。
     nonisolated static func snippet(from body: String) -> String {
         String(body.replacingOccurrences(of: "\n", with: " ").prefix(100))
+    }
+
+    /// 后台刷新用（TASK-018）：已缓存的邮件 id 快照；同步后对比出新邮件。
+    /// 只读 SwiftData 缓存，不连网。
+    func cachedMessageIds() -> Set<UUID> {
+        let descriptor = FetchDescriptor<CachedMessage>()
+        let rows = (try? context.fetch(descriptor)) ?? []
+        return Set(rows.map(\.id))
     }
 
     private func cachedMessages(accountId: UUID) -> [MailMessage] {
