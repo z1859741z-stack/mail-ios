@@ -89,8 +89,9 @@ enum MailHTML {
     }
 
     /// 纯文本包一层统一样式（阅读模式 / 翻译后显示 / 无 HTML 邮件用）。
-    static func wrapPlainText(_ text: String, isDark: Bool) -> String {
-        wrap(body: escapeHTML(text).replacingOccurrences(of: "\n", with: "<br>"), isDark: isDark)
+    /// v2 稿：正文 15pt、行高 1.7；阅读模式放大到 18pt。
+    static func wrapPlainText(_ text: String, isDark: Bool, fontSize: CGFloat = 15) -> String {
+        wrap(body: escapeHTML(text).replacingOccurrences(of: "\n", with: "<br>"), isDark: isDark, fontSize: fontSize)
     }
 
     // MARK: - 加工
@@ -140,12 +141,13 @@ enum MailHTML {
             .replacingOccurrences(of: "\"", with: "&quot;")
     }
 
-    /// 统一样式：系统字体、正文 16pt、行高 1.65（SPEC 设计令牌；
-    /// 任务文件写的 17pt/1.5 与 SPEC 冲突，以 SPEC 为准，见汇报）、
-    /// 左右边距和标题对齐、图片自适应宽度圆角、链接带下划线。
+    /// 统一样式：系统字体、正文 15pt、行高 1.7（v2 Detail 稿）；
+    /// 左右边距和标题对齐、图片自适应宽度圆角、链接加粗 + 有色下划线
+    ///（稿子 --link：浅 #3A3FA8；深色整页 invert 后颜色由滤镜决定，
+    /// 尽力而为，真机再看）。
     /// 深色模式：整页 invert + hue-rotate，图片再反一次回来（图片不反）；
     /// 这是尽力而为的做法，个别带底色的邮件可能偏色，真机再看。
-    private static func wrap(body: String, isDark: Bool) -> String {
+    private static func wrap(body: String, isDark: Bool, fontSize: CGFloat = 15) -> String {
         let darkCSS = isDark
             ? """
               html { background: #fff; filter: invert(1) hue-rotate(180deg); }
@@ -157,10 +159,11 @@ enum MailHTML {
         <html><head><meta name="viewport" content="width=device-width, initial-scale=1">
         <style>
         :root { color-scheme: light dark; }
-        body { font-family: -apple-system, sans-serif; font-size: 16px; line-height: 1.65;
+        body { font-family: -apple-system, sans-serif; font-size: \(Int(fontSize))px; line-height: 1.7;
                color: #17181A; background: transparent; margin: 0; padding: 0;
                overflow-wrap: break-word; word-break: break-word; }
-        a { text-decoration: underline; }
+        a { color: inherit; font-weight: 700; text-decoration: underline;
+            text-decoration-color: #3A3FA8; text-underline-offset: 3px; }
         img, video { max-width: 100% !important; height: auto !important; border-radius: 12px; }
         table { max-width: 100% !important; }
         pre { white-space: pre-wrap; overflow-wrap: break-word; }

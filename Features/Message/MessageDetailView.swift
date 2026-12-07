@@ -95,7 +95,9 @@ struct MessageDetailView: View {
         case .translated:
             return MailHTML.wrapPlainText(translatedText ?? detail.plainText, isDark: isDark)
         case .reading:
-            return MailHTML.wrapPlainText(detail.plainText, isDark: isDark)
+            // 阅读模式（TASK-066，v2）：放大字号；纯文本本身不带图，
+            // 远程图片已去掉。
+            return MailHTML.wrapPlainText(detail.plainText, isDark: isDark, fontSize: 18)
         }
     }
 
@@ -105,7 +107,7 @@ struct MessageDetailView: View {
                 VStack(spacing: 0) {
                     topBar
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 22) {
                             headerSection
                             unsubscribeSection
                             bodySection
@@ -152,7 +154,7 @@ struct MessageDetailView: View {
                 }
             }
         }
-        .background(ThemeBackgroundSpots())
+        .background(Color.v2Background)
         .toolbarVisibility(.hidden, for: .navigationBar)
         .task {
             // 打开详情即标已读（TASK-008 第 7 条、TASK-022 第 4 条）：
@@ -207,34 +209,37 @@ struct MessageDetailView: View {
     // MARK: - 顶栏
 
     /// 左边圆形返回；右边一个胶囊工具组：星标、翻译、阅读模式、更多。
+    /// v2 Detail 稿：返回 38 玻璃圆，胶囊高 38、按钮各 38 宽、图标 20。
     private var topBar: some View {
         HStack {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(Color.primaryText)
-                    .frame(width: ThemeSize.roundButton, height: ThemeSize.roundButton)
+                    .frame(width: 38, height: 38)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .adaptiveGlass(in: Circle())
             Spacer()
-            HStack(spacing: 2) {
+            HStack(spacing: 0) {
                 Button { toggleStar() } label: {
                     Image(systemName: isStarred ? "star.fill" : "star")
+                        .font(.system(size: 20))
                         .foregroundStyle(isStarred ? Color.starGold : Color.primaryText)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 38, height: 38)
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 if isTranslating {
                     ProgressView()
-                        .frame(width: 36, height: 36)
+                        .frame(width: 38, height: 38)
                 } else {
                     Button { toggleTranslation() } label: {
                         Image(systemName: "translate")
+                            .font(.system(size: 20))
                             .foregroundStyle(Color.primaryText)
-                            .frame(width: 36, height: 36)
+                            .frame(width: 38, height: 38)
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
@@ -243,8 +248,9 @@ struct MessageDetailView: View {
                 }
                 Button { toggleReadingMode() } label: {
                     Image(systemName: "doc.plaintext")
+                        .font(.system(size: 20))
                         .foregroundStyle(Color.primaryText)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 38, height: 38)
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -269,13 +275,14 @@ struct MessageDetailView: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis")
+                        .font(.system(size: 20))
                         .foregroundStyle(Color.primaryText)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 38, height: 38)
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
             }
-            .padding(4)
+            .padding(.horizontal, 6)
             .adaptiveGlass(in: Capsule())
         }
         .padding(.horizontal, ThemeSize.listMargin)
@@ -285,17 +292,20 @@ struct MessageDetailView: View {
 
     // MARK: - 头部
 
+    /// 头部（TASK-066，v2 Detail 稿）：主题 20 半粗行高 1.35；
+    /// 发件人头像 36、名字 14.5 中粗、「收件人 我 ⌄」12 弱化灰、
+    /// 日期 12 弱化灰顶对齐；主题到发件人行间距 20。
     private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 20) {
             Text(message.subject)
                 .font(ThemeFont.detailSubject)
                 .lineSpacing(ThemeFont.detailSubjectLineSpacing)
                 .foregroundStyle(Color.primaryText)
-            HStack(spacing: ThemeSize.avatarTextSpacing) {
+            HStack(alignment: .top, spacing: ThemeSize.avatarTextSpacing) {
                 SenderAvatarView(
                     email: message.senderAddress,
                     name: message.senderName,
-                    size: ThemeSize.avatar
+                    size: 36
                 )
                 VStack(alignment: .leading, spacing: 2) {
                     Text(message.senderName)
@@ -306,9 +316,13 @@ struct MessageDetailView: View {
                             showRecipients.toggle()
                         }
                     } label: {
-                        Text("收件人 \(recipientsSummary) \(showRecipients ? "⌃" : "⌄")")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color.secondaryText)
+                        HStack(spacing: 1) {
+                            Text("收件人 \(recipientsSummary)")
+                            Image(systemName: showRecipients ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.weakText)
                     }
                     .buttonStyle(.plain)
                 }
@@ -316,6 +330,7 @@ struct MessageDetailView: View {
                 Text(Self.timeText(for: message.date))
                     .font(ThemeFont.dateText)
                     .foregroundStyle(Color.weakText)
+                    .padding(.top, 3)
             }
             if showRecipients {
                 VStack(alignment: .leading, spacing: 6) {
@@ -485,7 +500,10 @@ struct MessageDetailView: View {
                         .font(ThemeFont.sectionTitle)
                         .foregroundStyle(Color.weakText)
                     ForEach(detail.attachments) { attachment in
-                        if downloadingAttachmentIds.contains(attachment.id) {
+                        if attachment.mimeType.lowercased().hasPrefix("image/") {
+                            // 图片附件（TASK-066，v2 Detail 稿）：160 高圆角图卡。
+                            imageAttachmentCard(attachment)
+                        } else if downloadingAttachmentIds.contains(attachment.id) {
                             // 正在下：真实进度（有总数时）+ 取消，不再是可点的行。
                             // TASK-041：总数已知显示百分比 + 确定进度条；
                             // 总数未知（BODYSTRUCTURE 没报大小）退回转圈。
@@ -543,7 +561,90 @@ struct MessageDetailView: View {
         }
     }
 
-    /// 下载中的附件行状态文案（TASK-041）：有总数时带真实百分比，
+    /// 图片附件卡（TASK-066，v2 Detail 稿）：160 高、圆角 14 的图卡。
+    /// 有图直接显示（演示邮件自带数据，或已下载到临时文件）；
+    /// 没图显示占位卡（稿子里的蓝渐变 + 文件名/大小），点按下载。
+    /// 小图（≤10 MB 且大小已知）打开详情时自动下，大图/大小未知
+    /// 只占位、点按再下（和 TASK-033 的确认阈值同数）。
+    /// 点开进 Quick Look（自带分享），卡上不再另放分享入口。
+    @ViewBuilder
+    private func imageAttachmentCard(_ attachment: MailAttachment) -> some View {
+        if let image = imageFor(attachment) {
+            Button { tapAttachment(attachment) } label: {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 160)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("打开图片附件\(attachment.filename)")
+        } else {
+            Button { tapAttachment(attachment) } label: {
+                ZStack(alignment: .bottomLeading) {
+                    LinearGradient(
+                        colors: [Color.imageCardTop, Color.imageCardMid, Color.imageCardBottom],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    )
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "photo")
+                                .font(.system(size: 16))
+                            Text(attachment.filename)
+                                .font(.system(size: 14, weight: .semibold))
+                                .lineLimit(1)
+                            if downloadingAttachmentIds.contains(attachment.id) {
+                                ProgressView()
+                                    .tint(.white)
+                                if let fraction = downloadFractions[attachment.id] {
+                                    Text("\(Int((fraction * 100).rounded()))%")
+                                        .font(ThemeFont.dateText)
+                                }
+                            }
+                        }
+                        if let sizeText = attachment.sizeText {
+                            Text(sizeText)
+                                .font(ThemeFont.dateText)
+                                .opacity(0.85)
+                        } else if !downloadingAttachmentIds.contains(attachment.id) {
+                            Text("点按下载")
+                                .font(ThemeFont.dateText)
+                                .opacity(0.85)
+                        }
+                    }
+                    .foregroundStyle(.white)
+                    .padding(16)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 160)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("下载图片附件\(attachment.filename)")
+            .task {
+                // 小图自动下：已有图/正在下/已下过的不重复下。
+                guard imageFor(attachment) == nil,
+                      !downloadingAttachmentIds.contains(attachment.id),
+                      downloadedFileURLs[attachment.id] == nil,
+                      let size = attachment.size,
+                      size <= Self.largeAttachmentConfirmBytes else { return }
+                startDownload(attachment, openAfterDownload: false)
+            }
+        }
+    }
+
+    /// 图片附件要显示的图：演示邮件自带数据，或已下载到临时文件
+    ///（下载完数据就丢，只留文件，见 TASK-033；从文件读图显示）。
+    private func imageFor(_ attachment: MailAttachment) -> UIImage? {
+        if let data = attachment.data, let image = UIImage(data: data) {
+            return image
+        }
+        if let url = downloadedFileURLs[attachment.id] {
+            return UIImage(contentsOfFile: url.path)
+        }
+        return nil
+    }
     /// 没总数时只写「正在下载…」。抽成函数，不在 ForEach 的 ViewBuilder
     /// 里写 if 赋值（编译器推断会失败）。
     private func downloadStatusText(for attachment: MailAttachment) -> String {
@@ -605,35 +706,46 @@ struct MessageDetailView: View {
 
     // MARK: - 底部悬浮胶囊
 
+    /// 底部悬浮胶囊（TASK-066，v2 Detail 稿）：184×46 玻璃胶囊，
+    /// 左右两键各占一半（图标 18 + 文字 13.5 中粗），中间 1×26 分隔线，
+    /// 底边距 28；滚动下滑时藏起（showCapsule）。
     private var bottomCapsule: some View {
         HStack(spacing: 0) {
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 showSnoozeSheet = true
             } label: {
-                Label("稍后", systemImage: "clock")
-                    .frame(maxWidth: .infinity)
+                HStack(spacing: 6) {
+                    Image(systemName: "clock")
+                        .font(.system(size: 18))
+                    Text("稍后")
+                        .font(.system(size: 13.5, weight: .medium))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .buttonStyle(.plain)
-            Divider()
-                .frame(height: 20)
+            Rectangle()
+                .fill(Color.separator)
+                .frame(width: 1, height: 26)
             Button {
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 store.completeMessage(message)
                 dismiss()
             } label: {
-                Label("完成", systemImage: "checkmark")
-                    .frame(maxWidth: .infinity)
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 18))
+                    Text("完成")
+                        .font(.system(size: 13.5, weight: .medium))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .buttonStyle(.plain)
         }
-        .font(.system(size: 16, weight: .medium))
         .foregroundStyle(Color.primaryText)
-        .padding(.vertical, 12)
-        .padding(.horizontal, 8)
+        .frame(width: 184, height: 46)
         .adaptiveGlass(in: Capsule())
-        .padding(.horizontal, 60)
-        .padding(.bottom, 16)
+        .padding(.bottom, 28)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
@@ -663,7 +775,8 @@ struct MessageDetailView: View {
                 recipients: [sender],
                 subject: Self.prefixedSubject(message.subject, prefix: "Re:"),
                 body: quoted,
-                accountId: message.accountId
+                accountId: message.accountId,
+                title: "回复"
             )
         case .replyAll:
             var recipients = [sender]
@@ -678,14 +791,16 @@ struct MessageDetailView: View {
                 recipients: recipients,
                 subject: Self.prefixedSubject(message.subject, prefix: "Re:"),
                 body: quoted,
-                accountId: message.accountId
+                accountId: message.accountId,
+                title: "全部回复"
             )
         case .forward:
             return ComposePrefill(
                 recipients: [],
                 subject: Self.prefixedSubject(message.subject, prefix: "Fw:"),
                 body: quoted,
-                accountId: message.accountId
+                accountId: message.accountId,
+                title: "转发"
             )
         }
     }
@@ -747,12 +862,16 @@ struct MessageDetailView: View {
         }
     }
 
-    /// 附件点一下（TASK-033）：已有数据直接打开；没有就现下；
-    /// 超过阈值先弹确认。TASK-041 起下载中显示真实百分比
-    ///（分块取，每块调一次进度回调）。
+    /// 附件点一下（TASK-033）：已有数据直接打开；已下到临时文件的
+    /// 直接打开（不重复下）；没有就现下；超过阈值先弹确认。
+    /// TASK-041 起下载中显示真实百分比（分块取，每块调一次进度回调）。
     private func tapAttachment(_ attachment: MailAttachment) {
         if attachment.data != nil {
             openAttachment(attachment)
+            return
+        }
+        if let url = downloadedFileURLs[attachment.id] {
+            previewURL = url
             return
         }
         if let size = attachment.size, size > Self.largeAttachmentConfirmBytes {
@@ -766,7 +885,9 @@ struct MessageDetailView: View {
     /// 下完写临时文件给 Quick Look，数据不留内存。
     /// TASK-041：分块取，每取完一块更新一次行上的真实百分比；
     /// 总数未知时不更新，行上保持转圈。
-    private func startDownload(_ attachment: MailAttachment) {
+    /// openAfterDownload：点按下载时下完打开 Quick Look；图片卡
+    /// 自动下载时只写文件不打开（TASK-066），免得自动弹预览。
+    private func startDownload(_ attachment: MailAttachment, openAfterDownload: Bool = true) {
         guard downloadingAttachmentIds.insert(attachment.id).inserted else { return }
         let task = Task {
             do {
@@ -778,7 +899,7 @@ struct MessageDetailView: View {
                     }
                 }
                 try Task.checkCancellation()
-                await MainActor.run { openAttachmentData(data, attachment: attachment) }
+                await MainActor.run { openAttachmentData(data, attachment: attachment, openPreview: openAfterDownload) }
             } catch is CancellationError {
                 // 用户点的取消：静默回 idle，不弹提示。
             } catch {
@@ -815,7 +936,8 @@ struct MessageDetailView: View {
     /// TASK-042：写好的文件 URL 按附件记下来，行上的分享入口就用
     /// 这一份，不多下一份；文件在详情页退出时统一删（见 onDisappear），
     /// Quick Look 关掉时不再删——否则分享会指到已删的文件。
-    private func openAttachmentData(_ data: Data, attachment: MailAttachment) {
+    /// openPreview 为 false 时只写文件记 URL，不打开预览（图片卡自动下载用）。
+    private func openAttachmentData(_ data: Data, attachment: MailAttachment, openPreview: Bool = true) {
         let safeName = attachment.filename
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "\\", with: "_")
@@ -824,7 +946,9 @@ struct MessageDetailView: View {
         do {
             try data.write(to: url, options: .atomic)
             downloadedFileURLs[attachment.id] = url
-            previewURL = url
+            if openPreview {
+                previewURL = url
+            }
         } catch {
             showToast("附件打不开，请重试")
         }

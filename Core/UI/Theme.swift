@@ -35,11 +35,30 @@ extension Color {
     /// 次要文字：浅 #5E6166 / 深 #A9ACB1。
     static let secondaryText = dynamic(light: rgb(94, 97, 102), dark: rgb(169, 172, 177))
 
-    /// 弱化（日期/分组标题）：浅 #A4A7AC / 深 #76797E。
-    static let weakText = dynamic(light: rgb(164, 167, 172), dark: rgb(118, 121, 126))
+    /// 弱化（日期/分组标题）：浅 #686C73 / 深 #8A8E94（v2 稿，
+    /// TASK-065：旧 #A4A7AC 对比度太低，见 HARK-NOTES）。
+    static let weakText = dynamic(light: rgb(104, 108, 115), dark: rgb(138, 142, 148))
 
-    /// 已读标题：浅 #4B4E53 / 深 #C2C5C9。
-    static let readTitle = dynamic(light: rgb(75, 78, 83), dark: rgb(194, 197, 201))
+    /// 已读标题：浅 #4B4F55 / 深 #B4B7BC（v2 稿 ink2，
+    /// TASK-065：旧值浅 #4B4E53 / 深 #C2C5C9）。
+    static let readTitle = dynamic(light: rgb(75, 79, 85), dark: rgb(180, 183, 188))
+
+    /// v2 底色（Main / Detail / Compose 稿 --bg）：浅白 / 深 #0E1013。
+    static let v2Background = dynamic(light: rgb(255, 255, 255), dark: rgb(14, 16, 19))
+
+    /// 胶囊底（v2 稿 --chip）：浅 rgba(60,70,95,.09) / 深 白 10%。
+    static let chipBackground = dynamic(light: rgb(60, 70, 95, 0.09), dark: .white.opacity(0.10))
+
+    /// 写信顶部渐变（Compose 稿）：浅 #E3E7EE → #F1F3F7；
+    /// 深 #23272F → #16191E（与收件箱同款深色）。
+    static let composeTop1 = dynamic(light: rgb(227, 231, 238), dark: rgb(35, 39, 47))
+    static let composeTop2 = dynamic(light: rgb(241, 243, 247), dark: rgb(22, 25, 30))
+
+    /// 图片附件占位卡渐变（Detail 稿里的图片卡底色）：
+    /// #1F3A5F → #3C6E8F → #9DBFCB。
+    static let imageCardTop = rgb(31, 58, 95)
+    static let imageCardMid = rgb(60, 110, 143)
+    static let imageCardBottom = rgb(157, 191, 203)
 
     /// 搜索高亮（TASK-050）：搜索结果里命中词的强调色；系统强调蓝，
     /// 深浅自适应，只改颜色 + 半粗，不用底色，不跳。
@@ -94,20 +113,20 @@ extension Color {
     }
 }
 
-/// 字号令牌（SPEC「设计令牌」）：发件人 15 半粗；列表标题 15；
-/// 摘要 14；日期 12；分组标题 13 半粗；详情主题 23 半粗行高 1.3；
+/// 字号令牌（v2 稿「设计令牌」，TASK-065/066 更新）：发件人 14.5 中粗；
+/// 列表标题 15；摘要 14；日期 12；分组标题 13 半粗；详情主题 20 半粗行高 1.35；
 /// 详情正文 16 行高 1.65。
 enum ThemeFont {
-    static let senderName = Font.system(size: 15, weight: .semibold)
+    static let senderName = Font.system(size: 14.5, weight: .medium)
     static let listTitle = Font.system(size: 15)
     static let snippet = Font.system(size: 14)
     static let dateText = Font.system(size: 12)
     static let sectionTitle = Font.system(size: 13, weight: .semibold)
-    static let detailSubject = Font.system(size: 23, weight: .semibold)
+    static let detailSubject = Font.system(size: 20, weight: .semibold)
     static let detailBody = Font.system(size: 16)
 
-    /// 详情主题行高 1.3 → 额外行距。
-    static let detailSubjectLineSpacing: CGFloat = 23 * 0.3
+    /// 详情主题行高 1.35 → 额外行距。
+    static let detailSubjectLineSpacing: CGFloat = 20 * 0.35
     /// 详情正文行高 1.65 → 额外行距。
     static let detailBodyLineSpacing: CGFloat = 16 * 0.65
 }
