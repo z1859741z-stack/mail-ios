@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-065 收件箱按 v2 稿（Main + Swipe）
 
