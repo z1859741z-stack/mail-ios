@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-055 列表行：长按菜单 + 未读小圆点（第 6 版最前）
 
@@ -36,6 +36,6 @@ status: review
 
 怎么验证的：
 - 编译已通过（附运行链接），真机未验证。
-- 编译运行：https://github.com/z1859741z-stack/mail-ios/actions/runs/47797348743/job/146554339648（build pass，7m36s）
+- 编译运行：https://github.com/z1859741z-stack/mail-ios/actions/runs/47801526087/job/146568539412（build pass，8m17s）
 - 已实测：无（本机 Linux，无 Xcode；Swift 代码本地无法编译，编译验证只以 PR 的 GitHub Actions 结果为准）。
 - 未验证（须真机）：长按出菜单，五项操作都对；长按不挡左滑/右滑，点按缩放（透明度 0.6）和入场动画、底栏收起都正常；未读行有小圆点、已读行没有，深浅色都看得见；发件人名空时显示地址；复制/已读切换/星标轻触觉、稍后/删除中触觉；演示模式复制的是虚构地址。
