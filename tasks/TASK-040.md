@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-040 通知/角标状态：设置页显示授权状态，被拒或角标关了给去系统设置的入口
 
