@@ -657,6 +657,13 @@ struct InboxView: View {
                     .font(.subheadline)
                     .fontWeight(message.isRead ? .regular : .semibold)
                     .lineLimit(1)
+                // 摘要行（TASK-045）：SPEC「摘要 14 次要色」；没摘要不留空行。
+                if !message.snippet.isEmpty {
+                    Text(message.snippet)
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

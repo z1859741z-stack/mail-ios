@@ -457,6 +457,53 @@ actor SwiftMailProvider: MailProvider {
         return try await fetchAttachmentData(info: info, section: section, encoding: encoding)
     }
 
+    /// 取一封邮件的列表摘要（TASK-045）：只取正文前 300 字节，
+    /// BODY.PEEK 不标已读，整封正文不下载。
+    /// 先取 BODYSTRUCTURE 找第一个正文 part（text/plain 优先，
+    /// 其次 text/html；附件不要），再按 section 分段取前 300 字节，
+    /// 按 part 的编码解码；HTML 去标签、空白折叠、截到 100 字
+    ///（与 MailStore.snippet(from:) 同款口径）。
+    /// 任何一步失败返回 ""，调用方不显示摘要行、不占空白。
+    /// 注意：解码后的字节按 UTF-8 读，非 UTF-8 编码（如 GBK）的
+    /// 正文取不到摘要，返回 ""；300 字节边界切断多字节字符时，
+    /// 末尾的替换符会去掉，不留乱码。
+    func fetchSnippet(uid: UInt32) async -> String {
+        guard let settings = Self.serverSettings(for: account.type) else { return "" }
+        let server = IMAPServer(host: settings.host, port: settings.port)
+        do {
+            try await server.connect()
+            defer { Task { try? await server.logout() } }
+            try await login(server: server)
+            _ = try await server.selectMailbox("INBOX")
+            let parts = try await server.fetchStructure(UID(uid))
+            guard let part = Self.snippetPart(from: parts) else { return "" }
+            let raw = try await server.fetchPart(section: part.section, of: UID(uid), offset: 0, count: 300)
+            var partWithData = part
+            partWithData.data = raw
+            guard let decoded = partWithData.decodedData() else { return "" }
+            let text = String(decoding: decoded, as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return "" }
+            let plain = Self.baseMimeType(part.contentType) == "text/html" ? Self.stripHTML(text) : text
+            let collapsed = plain.components(separatedBy: .whitespacesAndNewlines)
+                .filter { !$0.isEmpty }.joined(separator: " ")
+                .replacingOccurrences(of: "\u{FFFD}", with: "")
+            return String(collapsed.prefix(100))
+        } catch {
+            return ""
+        }
+    }
+
+    /// 摘要用的正文 part：text/plain 优先，其次 text/html；附件不要。
+    private static func snippetPart(from parts: [MessagePart]) -> MessagePart? {
+        let isText: (MessagePart, String) -> Bool = { part, prefix in
+            Self.baseMimeType(part.contentType).lowercased().hasPrefix(prefix)
+                && part.disposition?.lowercased() != "attachment"
+        }
+        return parts.first { isText($0, "text/plain") }
+            ?? parts.first { isText($0, "text/html") }
+    }
+
     private func fetchAttachmentData(
         info: MessageInfo, section: String, encoding: String?
     ) async throws -> Data {
