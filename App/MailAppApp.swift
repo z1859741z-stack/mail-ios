@@ -29,20 +29,20 @@ struct MailAppApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(store: store)
+                // 小组件 deep link（TASK-027）：点小组件进收件箱 / 一封邮件的详情。
+                // 与 Outlook OAuth 回调复用同一 scheme（见 WidgetLink.swift），
+                // MSAL 的 /auth 回调由 ASWebAuthenticationSession 接，不走这里。
+                .onOpenURL { url in
+                    guard let link = WidgetDeepLink(url: url) else { return }
+                    switch link {
+                    case .inbox:
+                        store.pendingOpenInbox = true
+                    case .message(let id):
+                        store.pendingDeepLinkMessageId = id
+                    }
+                }
         }
         .modelContainer(container)
-        // 小组件 deep link（TASK-027）：点小组件进收件箱 / 一封邮件的详情。
-        // 与 Outlook OAuth 回调复用同一 scheme（见 WidgetLink.swift），
-        // MSAL 的 /auth 回调由 ASWebAuthenticationSession 接，不走这里。
-        .onOpenURL { url in
-            guard let link = WidgetDeepLink(url: url) else { return }
-            switch link {
-            case .inbox:
-                store.pendingOpenInbox = true
-            case .message(let id):
-                store.pendingDeepLinkMessageId = id
-            }
-        }
     }
 }
 
