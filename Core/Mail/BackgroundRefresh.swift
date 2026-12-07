@@ -10,6 +10,13 @@ private let refreshEnabledKey = "backgroundRefreshEnabled"
 /// 一次后台刷新最多发几条通知（多了只发最新的几封，免得刷屏）。
 private let maxNotificationsPerRefresh = 5
 
+/// BGTask 不是 Sendable，不能把它发进 Task 闭包；包一层
+/// @unchecked Sendable，只在主线程（@MainActor 方法里）碰它。
+private final class RefreshTaskBox: @unchecked Sendable {
+    let task: BGAppRefreshTask
+    init(_ task: BGAppRefreshTask) { self.task = task }
+}
+
 /// TASK-018：v3 后台刷新（BGAppRefreshTask + 本地通知）。
 ///
 /// 刷新间隔、流量策略走系统调度，不自己保活；App 被杀后下次打开
@@ -32,7 +39,7 @@ final class BackgroundRefreshManager: NSObject, UNUserNotificationCenterDelegate
 
     private var store: MailStore?
     private var refreshTask: Task<Void, Never>?
-    private var activeTask: BGAppRefreshTask?
+    private var activeTask: RefreshTaskBox?
 
     /// App 启动时同步调（MailAppApp.init）：注册后台任务必须在启动
     /// 完成前做；调度与通知授权随后在主线程 Task 里做。
@@ -47,9 +54,9 @@ final class BackgroundRefreshManager: NSObject, UNUserNotificationCenterDelegate
                 task.setTaskCompleted(success: false)
                 return
             }
-            Task { @MainActor in
-                shared.handle(task: refreshTask, store: store)
-            }
+            // handle 是非隔离的：BGTask 不能发进 @MainActor 的 Task，
+            // 这里直接调，只把装箱后的任务发进主线程。
+            BackgroundRefreshManager.shared.handle(task: refreshTask, store: store)
         }
         Task { @MainActor in
             shared.finishSetup(store: store)
@@ -77,7 +84,8 @@ final class BackgroundRefreshManager: NSObject, UNUserNotificationCenterDelegate
 
     /// 排一次后台刷新：最早 15 分钟后，具体时机由系统定。
     /// 提交失败（比如标识没登记）不报错：下次启动再排。
-    private func schedule() {
+    /// 不碰实例状态，所以是非隔离的，后台任务入口也能直接调。
+    private nonisolated func schedule() {
         let request = BGAppRefreshTaskRequest(identifier: refreshTaskIdentifier)
         request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
         try? BGTaskScheduler.shared.submit(request)
@@ -97,32 +105,42 @@ final class BackgroundRefreshManager: NSObject, UNUserNotificationCenterDelegate
     // MARK: - 后台任务
 
     /// 后台任务入口：先排下一次（链条不断），再同步一次、发通知。
-    private func handle(task: BGAppRefreshTask, store: MailStore) {
-        self.store = store
-        activeTask = task
+    /// 非隔离：BGTask 不是 Sendable，不能把它发进 @MainActor 的 Task；
+    /// 这里只碰系统 API 和装箱，store 的访问都在主线程 Task 里。
+    nonisolated func handle(task: BGAppRefreshTask, store: MailStore) {
+        let box = RefreshTaskBox(task)
         schedule()
-        refreshTask = Task {
-            await self.performRefresh(store: store)
-            self.complete(task: task, success: true)
+        Task { @MainActor in
+            BackgroundRefreshManager.shared.startRefresh(box: box, store: store)
         }
         task.expirationHandler = { [weak self] in
             Task { @MainActor in self?.expireActiveTask() }
         }
     }
 
+    /// 主线程里真正跑刷新：记下当前任务，同步一次、发通知、收尾。
+    private func startRefresh(box: RefreshTaskBox, store: MailStore) {
+        self.store = store
+        activeTask = box
+        refreshTask = Task {
+            await self.performRefresh(store: store)
+            self.complete(box: box, success: true)
+        }
+    }
+
     /// 任务收尾：setTaskCompleted 只调一次，过期和正常完成都走这里认 activeTask。
-    private func complete(task: BGAppRefreshTask, success: Bool) {
-        guard activeTask === task else { return }
+    private func complete(box: RefreshTaskBox, success: Bool) {
+        guard activeTask === box else { return }
         activeTask = nil
         refreshTask = nil
-        task.setTaskCompleted(success: success)
+        box.task.setTaskCompleted(success: success)
     }
 
     /// 系统要收回时间了：取消刷新，本次算失败（下次调度已排好）。
     private func expireActiveTask() {
         refreshTask?.cancel()
-        if let task = activeTask {
-            complete(task: task, success: false)
+        if let box = activeTask {
+            complete(box: box, success: false)
         }
     }
 
