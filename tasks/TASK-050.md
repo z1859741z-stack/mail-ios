@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-050 搜索：结果里高亮命中的关键词
 
