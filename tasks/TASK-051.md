@@ -21,7 +21,7 @@ status: review
 给 Hark：无
 
 改了哪些文件：
-- Features/Inbox/../Message/MessageDetailView.swift（Features/Message/MessageDetailView.swift）：body 包一层 ScrollViewReader；内容 VStack 加 `.id("top")`；现有 onScrollGeometryChange 扩展——滚过一屏后 `showScrollTop = true`；新增一个 onScrollGeometryChange 跟踪 `visibleRect.height` 存可见高度；新增 `backToTopButton(proxy:)`：右下角 40 圆玻璃按钮（ThemeSize.roundButton + adaptiveGlass 圆形，和顶栏圆按钮同一样式），图标 + 无障碍标签「回顶部」，无文字，点后 0.3 秒平滑滚回顶部；放在底部胶囊上方（bottom 92），不挡操作栏和正文。
+- Features/Message/MessageDetailView.swift：body 包一层 ScrollViewReader；内容 VStack 加 `.id("top")`；现有 onScrollGeometryChange 扩展——滚过一屏后 `showScrollTop = true`；新增一个 onScrollGeometryChange 跟踪 `visibleRect.height` 存可见高度；新增 `backToTopButton(proxy:)`：右下角 40 圆玻璃按钮（ThemeSize.roundButton + adaptiveGlass 圆形，和顶栏圆按钮同一样式），图标 + 无障碍标签「回顶部」，无文字，点后 0.3 秒平滑滚回顶部；放在底部胶囊上方（bottom 92），不挡操作栏和正文。
 - 阈值（实现定）：滚动区可见高度（约一屏），不写死点数；默认值 800，几何回调一跑就更新成真实可见高度。短正文滚不到一屏，按钮不会出现。
 
 怎么验证的：
