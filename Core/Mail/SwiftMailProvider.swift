@@ -445,9 +445,9 @@ actor SwiftMailProvider: MailProvider {
                 encoding: encoding
             )
             return try await server.fetchAndDecodeMessagePartData(messageInfo: info, part: part)
-        } catch is CancellationError {
+        } catch let error as CancellationError {
             // 用户点的取消：原样透传，调用方静默回 idle，别包成网络错。
-            throw
+            throw error
         } catch {
             throw Self.mapError(error)
         }
@@ -484,8 +484,8 @@ actor SwiftMailProvider: MailProvider {
             guard isDisplayPart(part) else { continue }
             do {
                 parts[index].data = try await server.fetchPart(section: part.section, of: identifier)
-            } catch is CancellationError {
-                throw
+            } catch let error as CancellationError {
+                throw error
             } catch {
                 // 单个 part 取失败不让整封详情挂掉：没数据的 part 跳过。
             }
