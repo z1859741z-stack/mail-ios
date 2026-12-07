@@ -93,6 +93,18 @@ extension Color {
     /// 稍后弹层选项图标圆底（Snooze 稿）：rgba(110,154,130,.18)，深浅同值。
     static let snoozeIconBackground = rgb(110, 154, 130, 0.18)
 
+    /// 设置页底色（Settings 稿 --bg）：浅 #F4F5F8 / 深 #0E1013。
+    static let settingsPageBackground = dynamic(light: rgb(244, 245, 248), dark: rgb(14, 16, 19))
+
+    /// 设置页分组卡片底色（Settings 稿 --card）：浅 白 90% / 深 #2C2E34 70%。
+    static let settingsCardBackground = dynamic(light: .white.opacity(0.9), dark: rgb(44, 46, 52, 0.7))
+
+    /// 设置页分组卡片描边（Settings 稿 --cardb）：浅白 / 深 白 8%。
+    static let settingsCardBorder = dynamic(light: .white, dark: .white.opacity(0.08))
+
+    /// 设置页开关开启色（Settings 稿 --on）：浅 #2E9E57 / 深 #3DBB6A。
+    static let settingsToggleOn = dynamic(light: rgb(46, 158, 87), dark: rgb(61, 187, 106))
+
     /// 搜索高亮（TASK-050）：搜索结果里命中词的强调色，只改颜色 + 半粗，
     /// 不用底色，不跳。v2 稿（TASK-067）：mark 用 --accent，和 v2Accent
     /// 同值；Hark 想换品牌蓝时只改这一处。
