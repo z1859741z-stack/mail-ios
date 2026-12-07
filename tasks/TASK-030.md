@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-030 收件箱：仅看未读开关
 
