@@ -380,17 +380,10 @@ struct MessageDetailView: View {
                             // 正在下：真实进度（有总数时）+ 取消，不再是可点的行。
                             // TASK-041：总数已知显示百分比 + 确定进度条；
                             // 总数未知（BODYSTRUCTURE 没报大小）退回转圈。
-                            let fraction = downloadFractions[attachment.id]
-                            let statusText: String
-                            if let fraction {
-                                statusText = "正在下载… \(Int((fraction * 100).rounded()))%"
-                            } else {
-                                statusText = "正在下载…"
-                            }
                             HStack(spacing: 12) {
-                                attachmentRowContent(attachment, statusText: statusText)
+                                attachmentRowContent(attachment, statusText: downloadStatusText(for: attachment))
                                 Spacer()
-                                if let fraction {
+                                if let fraction = downloadFractions[attachment.id] {
                                     VStack(alignment: .trailing, spacing: 2) {
                                         ProgressView(value: fraction)
                                             .frame(width: 72)
@@ -427,9 +420,18 @@ struct MessageDetailView: View {
         }
     }
 
+    /// 下载中的附件行状态文案（TASK-041）：有总数时带真实百分比，
+    /// 没总数时只写「正在下载…」。抽成函数，不在 ForEach 的 ViewBuilder
+    /// 里写 if 赋值（编译器推断会失败）。
+    private func downloadStatusText(for attachment: MailAttachment) -> String {
+        if let fraction = downloadFractions[attachment.id] {
+            return "正在下载… \(Int((fraction * 100).rounded()))%"
+        }
+        return "正在下载…"
+    }
+
     /// 附件行共用的图标 + 文件名 + 大小/状态（TASK-033：下载中和平时共用）。
-    private func attachmentRowContent(_ attachment: MailAttachment, statusText: String?) -> some View {
-        HStack(spacing: 12) {
+    private func attachmentRowContent(_ attachment: MailAttachment, statusText: String?) -> some View {        HStack(spacing: 12) {
             Image(systemName: "doc")
                 .foregroundStyle(Color.secondaryText)
             VStack(alignment: .leading, spacing: 2) {
