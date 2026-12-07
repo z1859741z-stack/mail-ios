@@ -382,33 +382,43 @@ final class MailStore {
     func deferMessage(_ message: MailMessage, until: Date) {
         guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
         messages[index].snoozedUntil = until
+        // 再稍后就不是「刚回来」了，回流标记一起清掉（TASK-067）。
+        messages[index].snoozedReturnedAt = nil
         if let row = fetchCachedMessage(id: message.id) {
             row.snoozedUntil = until
+            row.snoozedReturnedAt = nil
         } else {
             var copy = message
             copy.snoozedUntil = until
+            copy.snoozedReturnedAt = nil
             context.insert(CachedMessage(message: copy))
         }
         try? context.save()
     }
 
     /// 取消稍后：内存 + 缓存一起清掉稍后时间，邮件回到收件箱。
+    /// 手动取消不是到点回流，回流标记也清掉（TASK-067）。
     func cancelDefer(_ message: MailMessage) {
         guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
         messages[index].snoozedUntil = nil
+        messages[index].snoozedReturnedAt = nil
         if let row = fetchCachedMessage(id: message.id) {
             row.snoozedUntil = nil
+            row.snoozedReturnedAt = nil
             try? context.save()
         }
     }
 
-    /// 到点的稍后回到收件箱：内存 + 缓存一起清掉已过期的稍后时间。
+    /// 到点的稍后回到收件箱：内存 + 缓存一起清掉已过期的稍后时间，
+    /// 同时记下回来的时间（TASK-067，v2 稿：收件箱行标「稍后回来」、
+    /// 排到组顶；点开详情后清掉，见 clearSnoozedReturned）。
     /// 启动、回前台、每次同步后都调一次，不连网。
     func returnDueMessages() {
         let now = Date()
         for i in messages.indices {
             if let until = messages[i].snoozedUntil, until <= now {
                 messages[i].snoozedUntil = nil
+                messages[i].snoozedReturnedAt = now
             }
         }
         let descriptor = FetchDescriptor<CachedMessage>(
@@ -419,6 +429,7 @@ final class MailStore {
         for row in rows {
             if let until = row.snoozedUntil, until <= now {
                 row.snoozedUntil = nil
+                row.snoozedReturnedAt = now
                 changed = true
             }
         }
@@ -426,6 +437,18 @@ final class MailStore {
         // 到点的稍后回到收件箱，未读数变了，角标跟着变（syncInbox 里
         // 的 defer 也会再算一次，数量没变就是空操作）。
         refreshAppBadge()
+    }
+
+    /// 清掉「稍后回来」标记（TASK-067）：点开详情看过就不再标，
+    /// 内存 + 缓存一起清。不连网。
+    func clearSnoozedReturned(_ message: MailMessage) {
+        guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+        guard messages[index].snoozedReturnedAt != nil else { return }
+        messages[index].snoozedReturnedAt = nil
+        if let row = fetchCachedMessage(id: message.id) {
+            row.snoozedReturnedAt = nil
+            try? context.save()
+        }
     }
 
     /// 把缓存里的完成状态贴回刚拉到的邮件上，并把已归档（服务器已无）的
@@ -455,19 +478,27 @@ final class MailStore {
 
     /// 把缓存里的稍后时间贴回刚拉到的邮件上：真实账号拉取是全新结构体，
     /// 本地才有的稍后时间不会跟着回来；演示模式的虚构邮件也一样。
+    /// TASK-067：回流标记（snoozedReturnedAt）也一起贴，不然同步后
+    /// 「稍后回来」标签会丢；谓词把只有回流标记的行也捞进来。
     private func applyCachedSnooze(to list: inout [MailMessage]) {
         let descriptor = FetchDescriptor<CachedMessage>(
-            predicate: #Predicate { $0.snoozedUntil != nil }
+            predicate: #Predicate { $0.snoozedUntil != nil || $0.snoozedReturnedAt != nil }
         )
         let rows = (try? context.fetch(descriptor)) ?? []
         guard !rows.isEmpty else { return }
-        let map = Dictionary(
+        let snoozeMap = Dictionary(
             uniqueKeysWithValues: rows.compactMap { row in
                 row.snoozedUntil.map { (row.id, $0) }
             }
         )
+        let returnedMap = Dictionary(
+            uniqueKeysWithValues: rows.compactMap { row in
+                row.snoozedReturnedAt.map { (row.id, $0) }
+            }
+        )
         for i in list.indices {
-            if let until = map[list[i].id] { list[i].snoozedUntil = until }
+            if let until = snoozeMap[list[i].id] { list[i].snoozedUntil = until }
+            if let returnedAt = returnedMap[list[i].id] { list[i].snoozedReturnedAt = returnedAt }
         }
     }
 
@@ -1128,6 +1159,9 @@ final class MailStore {
             // 稍后时间只从有值的那边贴：刚拉取的新结构体里 snoozedUntil 是 nil，
             // 直接覆盖会把已存的稍后时间冲掉；清稍后只走 cancelDefer / returnDueMessages。
             if let until = message.snoozedUntil { row.snoozedUntil = until }
+            // 回流标记同理（TASK-067）：只从有值的那边贴，清标记只走
+            // clearSnoozedReturned / deferMessage / cancelDefer。
+            if let returnedAt = message.snoozedReturnedAt { row.snoozedReturnedAt = returnedAt }
             // 已完成同理：只从有值的那边贴，服务器同步回来的新结构体里
             // isCompleted 是 false，直接覆盖会把已存的完成冲掉；
             // 归档失败回滚只走 completeMessage 里的失败分支。
@@ -1150,6 +1184,7 @@ final class MailStore {
             date: messages[index].date, isRead: messages[index].isRead,
             isStarred: messages[index].isStarred,
             snoozedUntil: messages[index].snoozedUntil,
+            snoozedReturnedAt: messages[index].snoozedReturnedAt,
             isCompleted: messages[index].isCompleted,
             doneAt: messages[index].doneAt,
             // TASK-049：hasListUnsubscribe 也要带上，不然调一次 fetchBody
@@ -1180,7 +1215,8 @@ final class MailStore {
             senderName: old.senderName, senderAddress: old.senderAddress,
             subject: old.subject, snippet: snippet, body: old.body,
             date: old.date, isRead: old.isRead, isStarred: old.isStarred,
-            snoozedUntil: old.snoozedUntil, isCompleted: old.isCompleted,
+            snoozedUntil: old.snoozedUntil, snoozedReturnedAt: old.snoozedReturnedAt,
+            isCompleted: old.isCompleted,
             doneAt: old.doneAt, hasListUnsubscribe: old.hasListUnsubscribe,
             // TASK-039：新加的两个订阅标记要带上，不然摘要一填就丢了。
             hasListId: old.hasListId, hasPrecedenceBulk: old.hasPrecedenceBulk,

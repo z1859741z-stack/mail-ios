@@ -84,10 +84,19 @@ extension Color {
     /// 稍后提示条时钟图标（Swipe 稿）：#4F7C64。
     static let snoozeToastIcon = rgb(79, 124, 100)
 
-    /// 搜索高亮（TASK-050）：搜索结果里命中词的强调色；系统强调蓝，
-    /// 深浅自适应，只改颜色 + 半粗，不用底色，不跳。
-    /// Hark 想换品牌蓝时只改这一处。
-    static let searchHighlight = Color.accentColor
+    /// 稍后弹层底色（Snooze 稿 --sheet）：浅 白 94% / 深 #222429 94%。
+    static let snoozeSheetBackground = dynamic(light: .white.opacity(0.94), dark: rgb(34, 36, 41, 0.94))
+
+    /// 稍后弹层选项图标色（Snooze 稿 --later）：浅 #4F7C64 / 深 #8FB8A0。
+    static let snoozeLater = dynamic(light: rgb(79, 124, 100), dark: rgb(143, 184, 160))
+
+    /// 稍后弹层选项图标圆底（Snooze 稿）：rgba(110,154,130,.18)，深浅同值。
+    static let snoozeIconBackground = rgb(110, 154, 130, 0.18)
+
+    /// 搜索高亮（TASK-050）：搜索结果里命中词的强调色，只改颜色 + 半粗，
+    /// 不用底色，不跳。v2 稿（TASK-067）：mark 用 --accent，和 v2Accent
+    /// 同值；Hark 想换品牌蓝时只改这一处。
+    static let searchHighlight = Color.v2Accent
 
     // MARK: - 状态色
 

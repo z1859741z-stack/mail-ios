@@ -76,12 +76,27 @@ struct InboxView: View {
     /// 来信：真人发的（非订阅）。稍后和已完成的邮件不在收件箱里（SPEC：
     /// 收件箱是「未完成、未稍后」的邮件），到点后才回来。
     private var personalMessages: [MailMessage] {
-        visibleMessages.filter { !$0.isSubscription && $0.snoozedUntil == nil && !$0.isCompleted }
+        sortInbox(visibleMessages.filter { !$0.isSubscription && $0.snoozedUntil == nil && !$0.isCompleted })
     }
 
     /// 订阅：通知/营销/Newsletter。稍后和已完成的同样不在收件箱里。
     private var subscriptionMessages: [MailMessage] {
-        visibleMessages.filter { $0.isSubscription && $0.snoozedUntil == nil && !$0.isCompleted }
+        sortInbox(visibleMessages.filter { $0.isSubscription && $0.snoozedUntil == nil && !$0.isCompleted })
+    }
+
+    /// 收件箱排序（TASK-067，v2 Snooze 稿「到点回到收件箱顶部」）：
+    /// 刚从稍后回来的排在各组最前面（按回来时间倒序），其余仍按
+    /// 发信时间倒序；点开详情后标记清掉，顺序恢复。
+    private func sortInbox(_ messages: [MailMessage]) -> [MailMessage] {
+        messages.sorted {
+            switch ($0.snoozedReturnedAt != nil, $1.snoozedReturnedAt != nil) {
+            case (true, false): return true
+            case (false, true): return false
+            case (true, true):
+                return ($0.snoozedReturnedAt ?? .distantPast) > ($1.snoozedReturnedAt ?? .distantPast)
+            case (false, false): return $0.date > $1.date
+            }
+        }
     }
 
     private var unreadCount: Int {
@@ -151,12 +166,18 @@ struct InboxView: View {
     /// 服务器结果只在内存里（store.serverSearchMessages），不进缓存；
     /// 账号筛选在这里再筛一次（补查进行中用户可能换了账号）。
     private var searchResults: [MailMessage] {
-        let local = localSearchResults
-        let localIds = Set(local.map(\.id))
-        let extra = store.serverSearchMessages
+        (localSearchResults + serverSearchResults).sorted { $0.date > $1.date }
+    }
+
+    /// 服务器补查结果（TASK-067，v2 Search 稿「服务器」一段）：
+    /// 只含服务器来的、本地没有的，按日期倒序；本地结果里已有的
+    /// 不重复出现。账号筛选和 searchResults 同款再筛一次。
+    private var serverSearchResults: [MailMessage] {
+        let localIds = Set(localSearchResults.map(\.id))
+        return store.serverSearchMessages
             .filter { selectedAccountId == nil || $0.accountId == selectedAccountId }
             .filter { !localIds.contains($0.id) }
-        return (local + extra).sorted { $0.date > $1.date }
+            .sorted { $0.date > $1.date }
     }
 
     /// 服务器补查（TASK-048）：防抖后的词一变就触发；本地结果少于 5 封
@@ -250,7 +271,9 @@ struct InboxView: View {
                 }
             }
             Tab(value: .search, role: .search) {
-                tabRoot(background: backgroundGradient) { searchList }
+                // 搜索 Tab 背景和收件箱同款 v2 顶部三段渐变（TASK-067，
+                // Search 稿和 Main 稿同款；065 的 inboxBackground 就是它）。
+                tabRoot(background: inboxBackground) { searchList }
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -263,8 +286,10 @@ struct InboxView: View {
         .sheet(isPresented: $showSettings) {
             AccountsView(store: store)
         }
-        .sheet(isPresented: $showDeferSheet) {
-            if let message = pendingDeferMessage {
+        // 稍后弹层（TASK-067，v2 Snooze 稿）：浮起面板自带遮罩，
+        // 用 .overlay 不用 .sheet（见 SnoozeSheet）。
+        .overlay {
+            if showDeferSheet, let message = pendingDeferMessage {
                 SnoozeSheet(
                     message: message,
                     onPick: { picked, until in
@@ -273,6 +298,14 @@ struct InboxView: View {
                     },
                     onCancel: { showDeferSheet = false }
                 )
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: showDeferSheet)
+        // 点开详情就清掉「稍后回来」标记（TASK-067）：看过就不再标。
+        .onChange(of: selectedMessage) { _, message in
+            if let message, message.snoozedReturnedAt != nil {
+                store.clearSnoozedReturned(message)
             }
         }
         .task {
@@ -310,8 +343,8 @@ struct InboxView: View {
 
     /// 一个 Tab 的根：背景 + NavigationStack，详情用 zoom 过渡。
     /// 每个 Tab 各自一个 NavigationStack，点行进详情才不会串 Tab。
-    /// 背景由调用方定：收件箱用 v2 顶部渐变（TASK-065），其他 Tab
-    /// 仍用光斑背景（各自任务按 v2 稿再改）。
+    /// 背景由调用方定：收件箱和搜索用 v2 顶部渐变（TASK-065/067），
+    /// 其他 Tab 仍用光斑背景（各自任务按 v2 稿再改）。
     private func tabRoot<Content: View, Background: View>(
         background: Background,
         @ViewBuilder content: () -> Content
@@ -338,6 +371,7 @@ struct InboxView: View {
 
     /// 收件箱背景（TASK-065，v2 Main 稿）：顶部 #DDE2EB → #EEF0F5
     /// （15%）→ 白（38% 起到底），深色同款三段；无彩色光斑。
+    /// 搜索 Tab 共用它（TASK-067，Search 稿和 Main 稿同款渐变）。
     private var inboxBackground: some View {
         LinearGradient(
             stops: [
@@ -707,10 +741,15 @@ struct InboxView: View {
 
     /// 分组标题（TASK-065，v2 Main 稿 .sec）：12.5 弱化灰，
     /// 左右 24，上 16 下 2；数字与标题隔 5pt，同字重。
-    private func sectionTitleRow(_ title: String, count: Int) -> some View {
+    /// TASK-067：搜索「服务器」一段在查时后面跟「· 还在查找…」
+    /// 后缀；收件箱两组和搜索两段共用。
+    private func sectionTitleRow(_ title: String, count: Int, suffix: String? = nil) -> some View {
         HStack(spacing: 5) {
             Text(title)
             Text("\(count)")
+            if let suffix {
+                Text(suffix)
+            }
         }
         .font(.system(size: 12.5))
         .foregroundStyle(Color.weakText)
@@ -844,8 +883,9 @@ struct InboxView: View {
     /// 列表行内容（TASK-065，v2 Main 稿 .row）：头像 26 圆，
     /// 发件人名 14 半粗、日期 12 弱化灰、主题 14（已读次要色、
     /// 未读主色半粗）；没有摘要行，没有未读圆点（未读只看主题）。
-    /// 「稍后回来」小标签等 TASK-067 的稍后回流数据（模型暂无字段）。
-    private func rowContent(_ message: MailMessage, highlight: String? = nil) -> some View {
+    /// TASK-067：`showSnippet` 只给搜索行用（Search 稿有 12.5 弱化灰
+    /// 的片段行，带高亮）；刚从稍后回来的行下标「稍后回来 · 时间」。
+    private func rowContent(_ message: MailMessage, highlight: String? = nil, showSnippet: Bool = false) -> some View {
         // 发件人名：为空时用地址兜底（同一行内，不另加地址行，TASK-055）。
         let senderDisplayName = message.senderName.isEmpty
             ? message.senderAddress : message.senderName
@@ -871,6 +911,22 @@ struct InboxView: View {
                     .fontWeight(message.isRead ? .regular : .semibold)
                     .foregroundStyle(message.isRead ? Color.readTitle : Color.primaryText)
                     .lineLimit(1)
+                // 摘要行：只在搜索行显示（TASK-067，Search 稿 .sn：
+                // 12.5 弱化灰）；没摘要不留空行。搜索结果里摘要也参与
+                // 高亮（TASK-050），正文命中只在摘要里标。
+                if showSnippet, !message.snippet.isEmpty {
+                    Self.highlighted(message.snippet, query: highlight)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Color.weakText)
+                        .lineLimit(1)
+                }
+                // 刚从稍后回来的邮件（TASK-067，v2 Snooze 稿）：行下标
+                // 「稍后回来 · 时间」；点开详情后标记清掉，不再显示。
+                if let returnedAt = message.snoozedReturnedAt {
+                    Text("稍后回来 · \(Self.snoozeText(for: returnedAt))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1137,14 +1193,17 @@ struct InboxView: View {
         .scrollContentBackground(.hidden)
     }
 
+    /// `showSnippet` 只给搜索行用（TASK-067，Search 稿有片段行）；
+    /// 其他 Tab 的行不显示摘要（v2 Main 稿）。
     private func simpleRow(
-        _ message: MailMessage, index: Int, swipeStyle: RowSwipe, highlight: String? = nil
+        _ message: MailMessage, index: Int, swipeStyle: RowSwipe,
+        highlight: String? = nil, showSnippet: Bool = false
     ) -> some View {
         Button {
             selectedMessage = message
         } label: {
             VStack(alignment: .leading, spacing: 2) {
-                rowContent(message, highlight: highlight)
+                rowContent(message, highlight: highlight, showSnippet: showSnippet)
                     .matchedTransitionSource(id: message.id, in: zoomNamespace)
                 // 稍后 Tab 的行显示小字「稍后回来 · 时间」（SPEC）。
                 if swipeStyle == .deferred, let until = message.snoozedUntil {
@@ -1159,6 +1218,7 @@ struct InboxView: View {
         .contextMenu {
             rowContextMenu(for: message, swipeStyle: swipeStyle)
         }
+        // 行边距按 v2 稿 .row（上下 9、左右 24，TASK-065/067）。
         .listRowInsets(EdgeInsets(top: 9, leading: 24, bottom: 9, trailing: 24))
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
@@ -1224,25 +1284,26 @@ struct InboxView: View {
         .rowEntrance(appeared: entranceAppeared, index: index)
     }
 
-    /// 搜索 Tab（TASK-011 + TASK-048）：顶部搜索框（.searchable），
-    /// 先搜本地缓存；本地结果少于 5 封时向服务器补查（只搜主题 /
-    /// 发件人），补查到的旧邮件也会出现在结果里。没输入时给提示；
-    /// 有词无结果给中文空状态。
+    /// 搜索 Tab（TASK-011 + TASK-048，TASK-067 按 v2 Search 稿重做）：
+    /// 标题「搜索」20pt 粗 + 账号胶囊同一行；结果分「本地 N」「服务器 N」
+    /// 两段（服务器在查时标题后跟「· 还在查找…」）；命中词蓝色加粗
+    /// 不加底色（searchHighlight = v2Accent）；行里显示正文片段。
+    /// 搜索框在底部：系统 Tab(role: .search) + .searchable，系统会把
+    /// 搜索框放到底部（HARK-NOTES 第 4 条），不用自绘。
     private var searchList: some View {
         List {
-            Text("搜索")
-                .font(.title3)
-                .fontWeight(.semibold)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-            // 账号筛选（TASK-029）：复用收件箱顶栏的胶囊菜单，共用
-            // selectedAccountId；只筛搜索结果，不触发 IMAP 拉取。
-            accountFilterMenu()
-                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 4, trailing: 16))
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
+            HStack(spacing: 12) {
+                Text("搜索")
+                    .font(.system(size: 20, weight: .bold))
+                // 账号筛选（TASK-029）：复用收件箱顶栏的胶囊菜单，共用
+                // selectedAccountId；只筛搜索结果，不触发 IMAP 拉取。
+                accountFilterMenu()
+                Spacer()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .listRowInsets(EdgeInsets(top: 8, leading: 24, bottom: 4, trailing: 24))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
             if searchQuery.isEmpty {
                 EmptyStateView(
                     icon: "magnifyingglass", title: "搜索邮件",
@@ -1265,14 +1326,29 @@ struct InboxView: View {
                     subtitle: "换个关键词试试，或下拉收件箱同步更多邮件"
                 )
             } else {
-                ForEach(Array(searchResults.enumerated()), id: \.element.id) { index, message in
-                    // 服务器补查到的还没进本地列表：不给左滑操作（TASK-048）。
-                    let isServerOnly = !store.messages.contains(where: { $0.id == message.id })
-                    simpleRow(
-                        message, index: index,
-                        swipeStyle: isServerOnly ? .search : .inbox,
-                        highlight: searchQuery
+                if !localSearchResults.isEmpty {
+                    sectionTitleRow("本地", count: localSearchResults.count)
+                    ForEach(Array(localSearchResults.enumerated()), id: \.element.id) { index, message in
+                        simpleRow(
+                            message, index: index,
+                            swipeStyle: .inbox, highlight: searchQuery,
+                            showSnippet: true
+                        )
+                    }
+                }
+                if !serverSearchResults.isEmpty {
+                    sectionTitleRow(
+                        "服务器", count: serverSearchResults.count,
+                        suffix: isServerSearching ? "· 还在查找…" : nil
                     )
+                    ForEach(Array(serverSearchResults.enumerated()), id: \.element.id) { index, message in
+                        // 服务器补查到的还没进本地列表：不给左滑操作（TASK-048）。
+                        simpleRow(
+                            message, index: index,
+                            swipeStyle: .search, highlight: searchQuery,
+                            showSnippet: true
+                        )
+                    }
                 }
             }
         }
