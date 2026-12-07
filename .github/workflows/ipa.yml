@@ -10,6 +10,14 @@ jobs:
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
+      - name: 版号必须比上次发布的大（R14）
+        run: |
+          B=$(grep -E '^ +CURRENT_PROJECT_VERSION:' project.yml | head -1 | awk '{print $2}')
+          M=$(grep -E '^ +MARKETING_VERSION:' project.yml | head -1 | awk '{print $2}')
+          L=$(cat docs/RELEASED_BUILD)
+          echo "build=$B version=$M last=$L"
+          [ "$B" -gt "$L" ] || { echo "版号没更新：CURRENT_PROJECT_VERSION=$B 不大于上次发布 $L"; exit 1; }
+          [ "${M##*.}" = "$B" ] || { echo "MARKETING_VERSION 末位须等于 build 号"; exit 1; }
       - run: brew install xcodegen
       - run: xcodegen generate
       - name: Build unsigned (device)
