@@ -207,6 +207,26 @@ actor SwiftMailProvider: MailProvider {
         }
     }
 
+    /// 把一封已发出的邮件 APPEND 到服务器已发送文件夹（TASK-028）。
+    /// 映射不到已发送文件夹时什么都不做，不报错。APPEND 失败抛错，
+    /// 调用方只轻提示，不影响发信结果、不重试。已发送里的那封标已读。
+    func appendToSent(email: Email) async throws {
+        guard let settings = Self.serverSettings(for: account.type) else {
+            throw RealMailError.unsupportedAccountType
+        }
+        let server = IMAPServer(host: settings.host, port: settings.port)
+        do {
+            try await server.connect()
+            defer { Task { try? await server.logout() } }
+            try await login(server: server)
+            let mailboxes = try await server.listMailboxes()
+            guard let sent = Self.folderNames(from: mailboxes)[.sent] else { return }
+            try await server.append(email: email, to: sent, flags: [.seen])
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
     /// 已读 / 星标同步到服务器（TASK-022）：给一封邮件加 / 去 flag。
     /// SwiftMail 1.18.0（钉住的提交 3b09f6e）实测 API：
     /// `server.store(flags:on:operation:)`，operation 是
