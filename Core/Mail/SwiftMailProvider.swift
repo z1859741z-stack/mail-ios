@@ -307,6 +307,64 @@ actor SwiftMailProvider: MailProvider {
         }
     }
 
+    /// 服务器补查（TASK-048）：本地搜不到时向服务器 SEARCH。
+    /// 只搜主题 / 发件人（HEADER criteria），不搜正文 TEXT
+    ///（正文搜索慢、有的服务器不支持，等 Hark 定，见任务汇报）。
+    /// extendedSearch（不传 sortCriteria）有 ESEARCH 用 ESEARCH，
+    /// 没有退到普通 SEARCH，不要求服务器支持 SORT；
+    /// 取到的信头再按日期排，调用方合并时还会再排一次。
+    /// 匹配 ≤ 50 封时一次 FETCH 全取信头；超过 50 封只取最新的
+    /// 10 封（UID 越大越新，逐封取，免得一次拉几千封信头），
+    /// 剩下的用户换更精确的词再搜。只取信头（.slim + 订阅判定
+    /// 三头，与 fetchInboxPage 同款），不取正文、不标已读。
+    /// 任何一步失败都抛错，调用方静默只显示本地结果。
+    func searchServer(query: String) async throws -> [MailMessage] {
+        guard let settings = Self.serverSettings(for: account.type, emailAddress: account.emailAddress) else {
+            throw RealMailError.unsupportedAccountType
+        }
+        let server = IMAPServer(host: settings.host, port: settings.port)
+        do {
+            try await server.connect()
+            defer { Task { try? await server.logout() } }
+            try await login(server: server)
+            _ = try await server.selectMailbox("INBOX")
+            let criteria: [SearchCriteria] = [.or(.subject(query), .from(query))]
+            let result: ExtendedSearchResult<UID> = try await server.extendedSearch(criteria: criteria)
+            guard let uidSet = result.all, !uidSet.isEmpty else { return [] }
+            let headerFields = ["List-Unsubscribe", "List-Id", "Precedence"]
+            let infos: [MessageInfo]
+            if uidSet.count <= 50 {
+                infos = try await server.fetchMessageInfosBulk(
+                    using: uidSet, options: .slim, headerFields: headerFields
+                )
+            } else {
+                // 匹配太多：只取最新的 10 封（UID 越大越新），逐封取信头。
+                let newest = uidSet.toArray().sorted { $0.value > $1.value }.prefix(10)
+                var list: [MessageInfo] = []
+                for uid in newest {
+                    if let info = try await server.fetchMessageInfo(
+                        for: uid, options: .slim, headerFields: headerFields
+                    ) {
+                        list.append(info)
+                    }
+                }
+                infos = list
+            }
+            var messages: [MailMessage] = []
+            for info in infos {
+                let message = Self.mailMessage(from: info, accountId: account.id)
+                infosById[message.id] = info
+                if let uid = info.uid {
+                    infosByUID[uid.value] = info
+                }
+                messages.append(message)
+            }
+            return messages.sorted { $0.date > $1.date }
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
     func fetchBody(id: UUID) async throws -> String {
         guard let info = infosById[id] else {
             throw RealMailError.messageNotFound

@@ -44,6 +44,10 @@ struct InboxView: View {
     @State private var searchText = ""
     @State private var debouncedSearchText = ""
     @State private var searchDebounceTask: Task<Void, Never>?
+    /// 服务器补查任务（TASK-048）：词一变就取消旧任务、清掉旧结果。
+    @State private var serverSearchTask: Task<Void, Never>?
+    /// 服务器补查进行中（TASK-048）：本地没结果时显示「正在服务器上查找…」。
+    @State private var isServerSearching = false
     @State private var headerOffset: CGFloat = 0
     @State private var headerBaseline: CGFloat?
     @State private var pullArmed = false
@@ -125,20 +129,57 @@ struct InboxView: View {
         debouncedSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// 搜索结果：只在本地缓存（store.messages，SwiftData 的内存镜像）
+    /// 本地搜索结果：只在本地缓存（store.messages，SwiftData 的内存镜像）
     /// 里找，不触发任何 IMAP 拉取；日期倒序。匹配主题、发件人名/地址、
     /// 正文、摘要，中文按包含匹配，不区分大小写。
     /// 注意：正文只在打开过详情（已下载进缓存）的邮件上有，没打开过的
     /// 只靠主题/发件人/摘要命中；这是任务定的「只搜本地」范围。
     /// 账号筛选（TASK-029）：选了账号只留该账号的结果，选「全部」恢复全量；
     /// 与收件箱共用同一个 selectedAccountId。
-    private var searchResults: [MailMessage] {
+    private var localSearchResults: [MailMessage] {
         let query = searchQuery
         guard !query.isEmpty else { return [] }
         return store.messages
             .filter { selectedAccountId == nil || $0.accountId == selectedAccountId }
             .filter { Self.matchesSearch($0, query: query) }
             .sorted { $0.date > $1.date }
+    }
+
+    /// 搜索结果（TASK-048）：本地 + 服务器补查按 id 去重、按日期倒序合并。
+    /// 服务器结果只在内存里（store.serverSearchMessages），不进缓存；
+    /// 账号筛选在这里再筛一次（补查进行中用户可能换了账号）。
+    private var searchResults: [MailMessage] {
+        let local = localSearchResults
+        let localIds = Set(local.map(\.id))
+        let extra = store.serverSearchMessages
+            .filter { selectedAccountId == nil || $0.accountId == selectedAccountId }
+            .filter { !localIds.contains($0.id) }
+        return (local + extra).sorted { $0.date > $1.date }
+    }
+
+    /// 服务器补查（TASK-048）：防抖后的词一变就触发；本地结果少于 5 封
+    /// 才补查（阈值实现定，见任务汇报），演示模式 / 没真实账号不查。
+    /// 旧任务取消、旧结果清掉；词变了回来的结果直接丢弃。
+    /// 失败静默：只显示本地结果，不弹错、不卡搜索框。
+    private func triggerServerSearch() {
+        serverSearchTask?.cancel()
+        serverSearchTask = nil
+        store.serverSearchMessages = []
+        let query = searchQuery
+        guard !query.isEmpty,
+              localSearchResults.count < 5,
+              !demoMode, !store.accounts.isEmpty else {
+            isServerSearching = false
+            return
+        }
+        isServerSearching = true
+        serverSearchTask = Task {
+            let results = await store.searchServer(query: query, accountId: selectedAccountId)
+            guard !Task.isCancelled else { return }
+            guard query == searchQuery else { return }
+            store.serverSearchMessages = results
+            isServerSearching = false
+        }
     }
 
     /// 一封邮件是否命中搜索词：主题 / 发件人名 / 发件地址 / 正文 /
@@ -617,6 +658,9 @@ struct InboxView: View {
         case deferred
         /// 已处理 Tab：左滑是「取消完成」，不是「完成」（TASK-026）。
         case done
+        /// 搜索 Tab 里的服务器补查结果（TASK-048）：还没进本地列表，
+        /// 左滑/右滑都不给，只点开看详情。
+        case search
     }
 
     private func messageRow(_ message: MailMessage, index: Int) -> some View {
@@ -883,35 +927,38 @@ struct InboxView: View {
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
         // 左滑三键（TASK-014）：星标 / 稍后（稍后 Tab 里是取消稍后）/ 删除。
+        // TASK-048：服务器补查结果（.search）不给左滑，只点开看详情。
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button {
-                deleteMessage(message)
-            } label: {
-                Label("删除", systemImage: "trash")
-            }
-            .tint(.deleteRed)
-            if swipeStyle == .deferred {
+            if swipeStyle != .search {
                 Button {
-                    store.cancelDefer(message)
+                    deleteMessage(message)
                 } label: {
-                    Label("取消稍后", systemImage: "clock.badge.xmark")
+                    Label("删除", systemImage: "trash")
                 }
-                .tint(.laterGreen)
-            } else {
+                .tint(.deleteRed)
+                if swipeStyle == .deferred {
+                    Button {
+                        store.cancelDefer(message)
+                    } label: {
+                        Label("取消稍后", systemImage: "clock.badge.xmark")
+                    }
+                    .tint(.laterGreen)
+                } else {
+                    Button {
+                        showDeferOptions(for: message)
+                    } label: {
+                        Label("稍后", systemImage: "clock")
+                    }
+                    .tint(.laterGreen)
+                }
                 Button {
-                    showDeferOptions(for: message)
+                    toggleStar(message)
                 } label: {
-                    Label("稍后", systemImage: "clock")
+                    Label(message.isStarred ? "取消星标" : "星标",
+                          systemImage: message.isStarred ? "star.slash" : "star")
                 }
-                .tint(.laterGreen)
+                .tint(.starGold)
             }
-            Button {
-                toggleStar(message)
-            } label: {
-                Label(message.isStarred ? "取消星标" : "星标",
-                      systemImage: message.isStarred ? "star.slash" : "star")
-            }
-            .tint(.starGold)
         }
         .swipeActions(edge: .leading, allowsFullSwipe: false) {
             if swipeStyle == .done {
@@ -926,7 +973,8 @@ struct InboxView: View {
                     }
                     .tint(.doneGray)
                 }
-            } else {
+            } else if swipeStyle != .search {
+                // TASK-048：服务器补查结果（.search）不给「完成」，只点开看。
                 Button {
                     markDone(message)
                 } label: {
@@ -940,8 +988,10 @@ struct InboxView: View {
         .rowEntrance(appeared: entranceAppeared, index: index)
     }
 
-    /// 搜索 Tab（TASK-011）：顶部搜索框（.searchable），只搜本地缓存，
-    /// 不触发 IMAP 拉取。没输入时给提示；有词无结果给中文空状态。
+    /// 搜索 Tab（TASK-011 + TASK-048）：顶部搜索框（.searchable），
+    /// 先搜本地缓存；本地结果少于 5 封时向服务器补查（只搜主题 /
+    /// 发件人），补查到的旧邮件也会出现在结果里。没输入时给提示；
+    /// 有词无结果给中文空状态。
     private var searchList: some View {
         List {
             Text("搜索")
@@ -960,8 +1010,19 @@ struct InboxView: View {
             if searchQuery.isEmpty {
                 EmptyStateView(
                     icon: "magnifyingglass", title: "搜索邮件",
-                    subtitle: "输入主题、发件人或正文关键词，只搜已拉到本地的邮件"
+                    subtitle: "输入主题、发件人或正文关键词；本地没有时会再向服务器查找"
                 )
+            } else if searchResults.isEmpty && isServerSearching {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("正在服务器上查找…")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.top, 24)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
             } else if searchResults.isEmpty {
                 EmptyStateView(
                     icon: "magnifyingglass", title: "没有找到相关邮件",
@@ -969,7 +1030,9 @@ struct InboxView: View {
                 )
             } else {
                 ForEach(Array(searchResults.enumerated()), id: \.element.id) { index, message in
-                    simpleRow(message, index: index, swipeStyle: .inbox)
+                    // 服务器补查到的还没进本地列表：不给左滑操作（TASK-048）。
+                    let isServerOnly = !store.messages.contains(where: { $0.id == message.id })
+                    simpleRow(message, index: index, swipeStyle: isServerOnly ? .search : .inbox)
                 }
             }
         }
@@ -978,6 +1041,9 @@ struct InboxView: View {
         .searchable(text: $searchText, prompt: "搜索主题、发件人、正文")
         .onChange(of: searchText) { _, newValue in
             debounceSearchText(newValue)
+        }
+        .onChange(of: debouncedSearchText) { _, _ in
+            triggerServerSearch()
         }
     }
 }
