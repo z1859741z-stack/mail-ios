@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-046 列表行按压反馈按 SPEC 改成透明度 0.6
 
