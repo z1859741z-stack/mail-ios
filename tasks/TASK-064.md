@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-064 已发送详情页：显示抄送 / 密送
 
