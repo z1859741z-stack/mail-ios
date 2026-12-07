@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-028 发完的邮件同步到服务器已发送文件夹
 
