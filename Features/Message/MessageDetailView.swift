@@ -112,8 +112,8 @@ struct MessageDetailView: View {
                             attachmentsSection
                         }
                         .id("top")
-                        .padding(.horizontal, ThemeSize.listMargin)
-                        .padding(.top, 4)
+                        .padding(.horizontal, 24)
+                        .padding(.top, 20)
                         .padding(.bottom, 110)
                     }
                     .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { _, newY in
@@ -152,7 +152,8 @@ struct MessageDetailView: View {
                 }
             }
         }
-        .background(ThemeBackgroundSpots())
+        // v2 Detail 稿：纯底色（--bg），不再铺光斑。
+        .background(Color.v2Background.ignoresSafeArea())
         .toolbarVisibility(.hidden, for: .navigationBar)
         .task {
             // 打开详情即标已读（TASK-008 第 7 条、TASK-022 第 4 条）：
@@ -211,15 +212,15 @@ struct MessageDetailView: View {
         HStack {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Color.primaryText)
-                    .frame(width: ThemeSize.roundButton, height: ThemeSize.roundButton)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(Color.v2Ink)
+                    .frame(width: 38, height: 38)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .adaptiveGlass(in: Circle())
             Spacer()
-            HStack(spacing: 2) {
+            HStack(spacing: 0) {
                 Button { toggleStar() } label: {
                     Image(systemName: isStarred ? "star.fill" : "star")
                         .foregroundStyle(isStarred ? Color.starGold : Color.primaryText)
@@ -275,10 +276,11 @@ struct MessageDetailView: View {
                 }
                 .buttonStyle(.plain)
             }
-            .padding(4)
+            .padding(.horizontal, 4)
+            .frame(height: 38)
             .adaptiveGlass(in: Capsule())
         }
-        .padding(.horizontal, ThemeSize.listMargin)
+        .padding(.horizontal, 20)
         .padding(.top, 8)
         .padding(.bottom, 4)
     }
@@ -286,36 +288,44 @@ struct MessageDetailView: View {
     // MARK: - 头部
 
     private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        // v2 Detail 稿：主题 20 半粗行高 1.35；头像 36；发件人 14.5 中粗；
+        // 「收件人 我 ⌄」12 弱化灰；时间 12 弱化灰，靠上。
+        VStack(alignment: .leading, spacing: 20) {
             Text(message.subject)
-                .font(ThemeFont.detailSubject)
-                .lineSpacing(ThemeFont.detailSubjectLineSpacing)
-                .foregroundStyle(Color.primaryText)
-            HStack(spacing: ThemeSize.avatarTextSpacing) {
+                .font(.system(size: 20, weight: .semibold))
+                .lineSpacing(20 * 0.35)
+                .foregroundStyle(Color.v2Ink)
+            HStack(alignment: .top, spacing: 12) {
                 SenderAvatarView(
                     email: message.senderAddress,
                     name: message.senderName,
-                    size: ThemeSize.avatar
+                    size: 36
                 )
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 0) {
                     Text(message.senderName)
-                        .font(ThemeFont.senderName)
-                        .foregroundStyle(Color.primaryText)
+                        .font(.system(size: 14.5, weight: .medium))
+                        .foregroundStyle(Color.v2Ink)
                     Button {
                         withAnimation(.easeInOut(duration: 0.2)) {
                             showRecipients.toggle()
                         }
                     } label: {
-                        Text("收件人 \(recipientsSummary) \(showRecipients ? "⌃" : "⌄")")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color.secondaryText)
+                        HStack(spacing: 1) {
+                            Text("收件人 \(recipientsSummary)")
+                            Image(systemName: showRecipients ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 9, weight: .semibold))
+                        }
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.weakText)
+                        .frame(minHeight: 20)
                     }
                     .buttonStyle(.plain)
                 }
                 Spacer()
                 Text(Self.timeText(for: message.date))
-                    .font(ThemeFont.dateText)
+                    .font(.system(size: 12))
                     .foregroundStyle(Color.weakText)
+                    .padding(.top, 3)
             }
             if showRecipients {
                 VStack(alignment: .leading, spacing: 6) {
@@ -329,7 +339,7 @@ struct MessageDetailView: View {
                 .font(.system(size: 13))
                 .foregroundStyle(Color.secondaryText)
                 .padding(12)
-                .background(Color.glassBase, in: RoundedRectangle(cornerRadius: ThemeSize.cardCorner))
+                .background(Color.v2Chip, in: RoundedRectangle(cornerRadius: 14))
             }
         }
     }
@@ -508,7 +518,7 @@ struct MessageDetailView: View {
                                     .foregroundStyle(Color.primaryText)
                             }
                             .padding(12)
-                            .background(Color.glassBase, in: RoundedRectangle(cornerRadius: ThemeSize.cardCorner))
+                            .background(Color.v2Chip, in: RoundedRectangle(cornerRadius: 14))
                         } else {
                             // 平时：点行打开 Quick Look；已下载过的行右边
                             // 再给一个分享入口（TASK-042），用同一份临时文件，
@@ -535,7 +545,7 @@ struct MessageDetailView: View {
                                 }
                             }
                             .padding(12)
-                            .background(Color.glassBase, in: RoundedRectangle(cornerRadius: ThemeSize.cardCorner))
+                            .background(Color.v2Chip, in: RoundedRectangle(cornerRadius: 14))
                         }
                     }
                 }
@@ -613,10 +623,13 @@ struct MessageDetailView: View {
             } label: {
                 Label("稍后", systemImage: "clock")
                     .frame(maxWidth: .infinity)
+                    .frame(height: 36)
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            Divider()
-                .frame(height: 20)
+            Rectangle()
+                .fill(Color.v2Line)
+                .frame(width: 1, height: 26)
             Button {
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 store.completeMessage(message)
@@ -624,16 +637,18 @@ struct MessageDetailView: View {
             } label: {
                 Label("完成", systemImage: "checkmark")
                     .frame(maxWidth: .infinity)
+                    .frame(height: 36)
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
         }
-        .font(.system(size: 16, weight: .medium))
-        .foregroundStyle(Color.primaryText)
-        .padding(.vertical, 12)
-        .padding(.horizontal, 8)
+        // v2 Detail 稿：宽 184、高 46 的玻璃胶囊，13.5 中粗。
+        .font(.system(size: 13.5, weight: .medium))
+        .foregroundStyle(Color.v2Ink)
+        .padding(5)
+        .frame(width: 184, height: 46)
         .adaptiveGlass(in: Capsule())
-        .padding(.horizontal, 60)
-        .padding(.bottom, 16)
+        .padding(.bottom, 12)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 

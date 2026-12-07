@@ -44,6 +44,7 @@ jobs:
           grep -rq '"yeah.net"' Core/Mail/NeteaseHosts.swift || fail "R11 NeteaseHosts 缺 yeah.net"
           grep -rq "headerRowID" Features/Inbox/InboxView.swift || fail "R13 headerRow 没有行高重测身份 headerRowID"
           ! grep -rq "\.clipped()" Features/Inbox/InboxView.swift || fail "R13 InboxView 里有 clipped()，会裁掉头部控件"
+          grep -q "全部标为已读" Features/Inbox/InboxView.swift || fail "R13 收件箱缺「全部标为已读」入口（v2：在「全部」胶囊菜单里）"
           zip -qry MailApp-unsigned.ipa Payload
           ls -la MailApp-unsigned.ipa
       - uses: actions/upload-artifact@v4

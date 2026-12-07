@@ -157,7 +157,7 @@ enum MailHTML {
         <html><head><meta name="viewport" content="width=device-width, initial-scale=1">
         <style>
         :root { color-scheme: light dark; }
-        body { font-family: -apple-system, sans-serif; font-size: 16px; line-height: 1.65;
+        body { font-family: -apple-system, sans-serif; font-size: 15px; line-height: 1.7;
                color: #17181A; background: transparent; margin: 0; padding: 0;
                overflow-wrap: break-word; word-break: break-word; }
         a { text-decoration: underline; }

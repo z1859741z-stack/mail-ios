@@ -92,10 +92,10 @@ struct MockMailProvider: MailProvider {
             ),
             MailMessage(
                 id: UUID(), accountId: egret.id,
-                senderName: "周子航", senderAddress: "zhouzihang@example.org",
+                senderName: "韩冬", senderAddress: "handong@example.org",
                 subject: "分享一篇读书笔记",
                 snippet: "上周读完的那本书，里面有一章讲时间管理的办法很实用……",
-                body: "你好：\n\n上周读完的那本书，里面有一章讲时间管理的办法很实用，我整理了一页笔记发你。核心就一句话：先做最难的那件。\n\n有空聊聊。\n\n周子航",
+                body: "你好：\n\n上周读完的那本书，里面有一章讲时间管理的办法很实用，我整理了一页笔记发你。核心就一句话：先做最难的那件。\n\n有空聊聊。\n\n韩冬",
                 date: hoursAgo(9), isRead: true, isStarred: false
             ),
             MailMessage(
@@ -116,11 +116,11 @@ struct MockMailProvider: MailProvider {
             ),
             MailMessage(
                 id: UUID(), accountId: morning.id,
-                senderName: "郑一鸣", senderAddress: "zhengyiming@example.com",
+                senderName: "周子航", senderAddress: "zhouzihang@example.com",
                 subject: "周六踢球还缺一个人",
                 snippet: "这周六下午三点，老地方，还缺一个守门员，你来吗……",
-                body: "你好：\n\n这周六下午三点，老地方踢球，还缺一个守门员，你来吗？踢完一起去吃面，我请。\n\n郑一鸣",
-                date: hoursAgo(18), isRead: true, isStarred: false
+                body: "你好：\n\n这周六下午三点，老地方踢球，还缺一个守门员，你来吗？踢完一起去吃面，我请。\n\n周子航",
+                date: hoursAgo(18), isRead: false, isStarred: false
             ),
             MailMessage(
                 id: UUID(), accountId: cloud.id,
@@ -156,10 +156,10 @@ struct MockMailProvider: MailProvider {
             ),
             MailMessage(
                 id: UUID(), accountId: morning.id,
-                senderName: "何佳怡", senderAddress: "hejiayi@example.com",
+                senderName: "宋雅", senderAddress: "songya@example.com",
                 subject: "钢琴课调到周日上午",
                 snippet: "这周的钢琴课改到周日上午十点，老师说曲子练得不错……",
-                body: "你好：\n\n这周的钢琴课改到周日上午十点，老师说曲子练得不错，让你把第二段再顺两遍。别忘了带谱子。\n\n何佳怡",
+                body: "你好：\n\n这周的钢琴课改到周日上午十点，老师说曲子练得不错，让你把第二段再顺两遍。别忘了带谱子。\n\n宋雅",
                 date: hoursAgo(34), isRead: true, isStarred: false
             ),
             MailMessage(
@@ -172,11 +172,11 @@ struct MockMailProvider: MailProvider {
             ),
             MailMessage(
                 id: UUID(), accountId: cloud.id,
-                senderName: "方圆", senderAddress: "fangyuan@example.org",
+                senderName: "何佳怡", senderAddress: "hejiayi@example.org",
                 subject: "搬家那天能来搭把手吗",
                 snippet: "下个月 5 号搬家，东西不多，就几个箱子和一张桌子……",
-                body: "你好：\n\n下个月 5 号搬家，东西不多，就几个箱子和一张桌子，两个人一趟就能搬完。中午我请你吃饭，地方你定。\n\n方圆",
-                date: hoursAgo(42), isRead: false, isStarred: false
+                body: "你好：\n\n下个月 5 号搬家，东西不多，就几个箱子和一张桌子，两个人一趟就能搬完。中午我请你吃饭，地方你定。\n\n新家的平面图我放在下面了，你看看桌子往哪边放比较合适。能来的话回我一声就行。\n\n何佳怡",
+                date: hoursAgo(0.3), isRead: false, isStarred: false
             ),
             MailMessage(
                 id: UUID(), accountId: egret.id,
@@ -208,7 +208,7 @@ struct MockMailProvider: MailProvider {
                 subject: "你的包裹已送达",
                 snippet: "你的包裹已放在门口置物架上，取件码 4826……",
                 body: "你好：\n\n你的包裹已送达，放在门口置物架上，取件码 4826。如需帮助，请联系客服。\n\n速达快递",
-                date: hoursAgo(62), isRead: true, isStarred: false
+                date: hoursAgo(62), isRead: false, isStarred: false
             ),
             MailMessage(
                 id: UUID(), accountId: cloud.id,

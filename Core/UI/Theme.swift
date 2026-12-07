@@ -35,8 +35,9 @@ extension Color {
     /// 次要文字：浅 #5E6166 / 深 #A9ACB1。
     static let secondaryText = dynamic(light: rgb(94, 97, 102), dark: rgb(169, 172, 177))
 
-    /// 弱化（日期/分组标题）：浅 #A4A7AC / 深 #76797E。
-    static let weakText = dynamic(light: rgb(164, 167, 172), dark: rgb(118, 121, 126))
+    /// 弱化（日期/分组标题）：v2 稿加深为 浅 #686C73 / 深 #8A8E94
+    ///（旧 #A4A7AC 对比度太低，见 docs/design/v2/HARK-NOTES.md）。
+    static let weakText = dynamic(light: rgb(104, 108, 115), dark: rgb(138, 142, 148))
 
     /// 已读标题：浅 #4B4E53 / 深 #C2C5C9。
     static let readTitle = dynamic(light: rgb(75, 78, 83), dark: rgb(194, 197, 201))
@@ -44,7 +45,38 @@ extension Color {
     /// 搜索高亮（TASK-050）：搜索结果里命中词的强调色；系统强调蓝，
     /// 深浅自适应，只改颜色 + 半粗，不用底色，不跳。
     /// Hark 想换品牌蓝时只改这一处。
-    static let searchHighlight = Color.accentColor
+    static let searchHighlight = Color.v2Accent
+
+    // MARK: - v2 设计稿令牌（docs/design/v2/*.dc.html 的 .p / .p.dark 变量）
+
+    /// --bg：浅 #FFFFFF / 深 #0E1013。
+    static let v2Background = dynamic(light: rgb(255, 255, 255), dark: rgb(14, 16, 19))
+    /// --ink：浅 #17181A / 深 #ECEDEF。
+    static let v2Ink = dynamic(light: rgb(23, 24, 26), dark: rgb(236, 237, 239))
+    /// --ink2：浅 #4B4F55 / 深 #B4B7BC。
+    static let v2Ink2 = dynamic(light: rgb(75, 79, 85), dark: rgb(180, 183, 188))
+    /// --line：浅 rgba(120,125,135,.14) / 深 白 8%。
+    static let v2Line = dynamic(light: rgb(120, 125, 135, 0.14), dark: .white.opacity(0.08))
+    /// --chip：浅 rgba(60,70,95,.09) / 深 白 10%。
+    static let v2Chip = dynamic(light: rgb(60, 70, 95, 0.09), dark: .white.opacity(0.10))
+    /// --accent：浅 #2460C4 / 深 #7FB0F5。
+    static let v2Accent = dynamic(light: rgb(36, 96, 196), dark: rgb(127, 176, 245))
+    /// --top1 / --top2：顶部淡灰渐变。
+    static let v2Top1 = dynamic(light: rgb(221, 226, 235), dark: rgb(35, 39, 47))
+    static let v2Top2 = dynamic(light: rgb(238, 240, 245), dark: rgb(22, 25, 30))
+    /// 稍后面板图标色 --later：浅 #4F7C64 / 深 #8FB8A0。
+    static let v2Later = dynamic(light: rgb(79, 124, 100), dark: rgb(143, 184, 160))
+    /// 左滑删除：#CF3F39（Swipe 稿）。
+    static let v2SwipeDelete = rgb(207, 63, 57)
+    /// 设置页底色 --bg：浅 #F4F5F8 / 深 #0E1013。
+    static let v2SettingsBackground = dynamic(light: rgb(244, 245, 248), dark: rgb(14, 16, 19))
+    /// 设置页卡片 --card / --cardb。
+    static let v2Card = dynamic(light: .white.opacity(0.9), dark: rgb(44, 46, 52, 0.7))
+    static let v2CardBorder = dynamic(light: .white, dark: .white.opacity(0.08))
+    /// 设置页三段切换选中段：浅 白 / 深 白 16%。
+    static let v2SegmentSelected = dynamic(light: .white, dark: .white.opacity(0.16))
+    /// 开关绿 --on：浅 #2E9E57 / 深 #3DBB6A。
+    static let v2On = dynamic(light: rgb(46, 158, 87), dark: rgb(61, 187, 106))
 
     // MARK: - 状态色
 
@@ -155,6 +187,26 @@ struct ThemeBackgroundSpots: View {
                 center: .init(x: 0.95, y: 0.9), startRadius: 0, endRadius: 280
             )
         }
+        .ignoresSafeArea()
+    }
+}
+
+/// v2 稿页面背景：顶部 --top1 → --top2（topStop）→ --bg（bgStop）的淡灰渐变。
+/// 收件箱/搜索 15% / 38%，写信 10% / 26%。
+struct V2PageBackground: View {
+    var topStop: CGFloat = 0.15
+    var bgStop: CGFloat = 0.38
+    var base: Color = .v2Background
+
+    var body: some View {
+        LinearGradient(
+            stops: [
+                .init(color: .v2Top1, location: 0),
+                .init(color: .v2Top2, location: topStop),
+                .init(color: base, location: bgStop),
+            ],
+            startPoint: .top, endPoint: .bottom
+        )
         .ignoresSafeArea()
     }
 }

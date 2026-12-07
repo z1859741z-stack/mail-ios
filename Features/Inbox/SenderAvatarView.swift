@@ -33,8 +33,9 @@ struct SenderAvatarView: View {
                     .resizable()
                     .scaledToFill()
             } else {
+                // v2 演示模式：设计稿里的虚构人物用稿子的配色。
                 Circle()
-                    .fill(Self.color(for: email))
+                    .fill(demoMode ? (DemoAvatarPalette.colors[name] ?? Self.color(for: email)) : Self.color(for: email))
                 Text(initial)
                     .font(.system(size: size * 0.42, weight: .semibold))
                     .foregroundStyle(.white)

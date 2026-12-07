@@ -2,7 +2,9 @@ import SwiftMail
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 写信：选发件账号，填收件人（联系人联想、胶囊 token）、抄送/密送
+/// 写信（v2 Compose 稿：取消 / 标题 / 发送圆钮；来自、收件人胶囊一行一项、
+/// 抄送 / 密送折叠、主题、正文、附件胶囊；底部小工具条 + 「草稿已保存」）。
+/// 原有功能：选发件账号，填收件人（联系人联想、胶囊 token）、抄送/密送
 /// （TASK-057，默认收起）、主题、正文，发送按钮
 /// 真的经 SMTP 发出去。发完在本地记一条已发送，服务器已发送箱同步以后再说。
 ///
@@ -46,6 +48,10 @@ struct ComposeView: View {
     @State private var isShowingFileImporter = false
     /// 超限文件名（TASK-052）：超 10 MB 的文件不静默丢掉，弹提示告诉用户。
     @State private var oversizeMessage: String?
+    /// 取消时有内容：问保留 / 丢弃草稿（v2：丢弃草稿从右上垃圾桶挪到这里）。
+    @State private var showCancelConfirm = false
+    /// 草稿上次保存时间（Compose 稿底部「草稿已保存 HH:mm」）。
+    @State private var draftSavedAt: Date?
 
     /// 单个附件上限（TASK-052）：10 MB，和收附件的确认阈值（TASK-033）同数。
     private static let maxAttachmentBytes = 10 * 1024 * 1024
@@ -56,9 +62,9 @@ struct ComposeView: View {
 
     private var selectedAccount: Account? {
         if let selectedAccountId {
-            return store.accounts.first { $0.id == selectedAccountId }
+            return fromAccounts.first { $0.id == selectedAccountId }
         }
-        return store.accounts.first
+        return fromAccounts.first
     }
 
     /// 联系人联想（TASK-012）：已收邮件的发件人，按地址去重；
@@ -127,245 +133,432 @@ struct ComposeView: View {
         return "\(bytes) B"
     }
 
+    /// 顶部标题（Compose 稿）：回复 / 转发 / 写信。
+    private var screenTitle: String {
+        guard prefill != nil else { return "写信" }
+        let lower = subject.trimmingCharacters(in: .whitespaces).lowercased()
+        if lower.hasPrefix("re:") { return "回复" }
+        if lower.hasPrefix("fw:") || lower.hasPrefix("fwd:") { return "转发" }
+        return "写信"
+    }
+
+    /// 发件账号可选范围：演示模式下用虚构账号（只显示，演示模式不真的发信）；
+    /// 否则是真实账号。
+    private var fromAccounts: [Account] {
+        store.demoMode ? store.displayAccounts : store.accounts
+    }
+
     var body: some View {
-        NavigationStack {
-            ZStack {
-                ThemeBackgroundSpots()
-                List {
-                    if store.accounts.isEmpty {
-                        Section {
-                            Text("还没有添加账号，请先去设置里添加 QQ 或 Gmail 账号。")
-                                .foregroundStyle(.secondary)
-                        }
-                    } else {
-                        Section("发件账号") {
-                            Picker("发件账号", selection: $selectedAccountId) {
-                                Text("请选择").tag(UUID?.none)
-                                ForEach(store.accounts) { account in
-                                    Text("\(account.displayName)（\(account.emailAddress)）")
-                                        .tag(UUID?.some(account.id))
+        ZStack(alignment: .bottom) {
+            V2PageBackground(topStop: 0.10, bgStop: 0.26)
+            VStack(spacing: 0) {
+                header
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        fromRow
+                        fieldRow("收件人") {
+                            tokenField(recipients: $recipients, input: $toInput, placeholder: "添加收件人")
+                        } trailing: {
+                            // 抄送 / 密送入口（TASK-057）：默认收起，点一下两栏一起展开。
+                            if !showCc && !showBcc {
+                                Button("抄送 / 密送") {
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        showCc = true
+                                        showBcc = true
+                                    }
                                 }
-                            }
-                        }
-                    }
-
-                    Section("收件人") {
-                        tokenField(recipients: $recipients, input: $toInput, placeholder: "输入姓名或邮箱，点联想添加")
-                        // 抄送/密送入口（TASK-057）：默认收起，点一下展开输入行；
-                        // 展开后按钮消失，空着不发，不占地方。
-                        HStack(spacing: 16) {
-                            if !showCc {
-                                Button("抄送") { showCc = true }
-                                    .foregroundStyle(.secondary)
-                            }
-                            if !showBcc {
-                                Button("密送") { showBcc = true }
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    // 抄送（TASK-057）：和收件人同一套胶囊 + 联想写法。
-                    if showCc {
-                        Section("抄送") {
-                            tokenField(recipients: $ccRecipients, input: $ccInput, placeholder: "输入姓名或邮箱，点联想添加")
-                        }
-                    }
-
-                    // 密送（TASK-057）：和收件人同一套胶囊 + 联想写法。
-                    if showBcc {
-                        Section("密送") {
-                            tokenField(recipients: $bccRecipients, input: $bccInput, placeholder: "输入姓名或邮箱，点联想添加")
-                        }
-                    }
-
-                    Section("主题") {
-                        TextField("主题", text: $subject)
-                    }
-
-                    Section("正文") {
-                        TextEditor(text: $bodyText)
-                            .frame(minHeight: 200)
-                    }
-
-                    // 附件（TASK-052）：文件 App 选文件，已选的列在正文下面，可逐个移除。
-                    Section {
-                        ForEach(attachments) { attachment in
-                            HStack {
-                                Image(systemName: "paperclip")
-                                    .foregroundStyle(.secondary)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(attachment.filename)
-                                        .lineLimit(1)
-                                    Text(Self.formattedSize(attachment.data.count))
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Button {
-                                    attachments.removeAll { $0.id == attachment.id }
-                                } label: {
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 10, weight: .bold))
-                                }
+                                .font(.system(size: 13))
+                                .foregroundStyle(Color.weakText)
+                                .frame(minHeight: 32)
                                 .buttonStyle(.plain)
-                                .accessibilityLabel("移除附件\(attachment.filename)")
                             }
                         }
-                        Button {
-                            isShowingFileImporter = true
-                        } label: {
-                            Label("添加附件", systemImage: "paperclip")
+                        if showCc {
+                            fieldRow("抄送") {
+                                tokenField(recipients: $ccRecipients, input: $ccInput, placeholder: "添加抄送")
+                            } trailing: { EmptyView() }
                         }
-                        .accessibilityLabel("添加附件")
-                    } header: {
-                        Text("附件")
-                    } footer: {
-                        Text("单个附件不超过 10 MB，超大文件请先压缩或换网盘链接。")
-                    }
-
-                    if let errorMessage {
-                        Section {
-                            Text(errorMessage)
-                                .foregroundStyle(.red)
-                            Button("重试") {
-                                Task { await send() }
-                            }
+                        if showBcc {
+                            fieldRow("密送") {
+                                tokenField(recipients: $bccRecipients, input: $bccInput, placeholder: "添加密送")
+                            } trailing: { EmptyView() }
                         }
-                    }
+                        fieldRow("主题") {
+                            TextField("主题", text: $subject)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Color.v2Ink)
+                        } trailing: { EmptyView() }
 
-                    Section {
-                        Button {
-                            Task { await send() }
-                        } label: {
-                            HStack {
+                        TextEditor(text: $bodyText)
+                            .font(.system(size: 15))
+                            .foregroundStyle(Color.v2Ink)
+                            .lineSpacing(15 * 0.4)
+                            .scrollContentBackground(.hidden)
+                            .scrollDisabled(true)
+                            .frame(minHeight: 240)
+                            .padding(.horizontal, 19)
+                            .padding(.top, 10)
+                            .accessibilityLabel("正文")
+
+                        attachmentChips
+
+                        if let errorMessage {
+                            HStack(spacing: 12) {
+                                Text(errorMessage)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(Color.deleteRed)
                                 Spacer()
-                                if isSending {
-                                    ProgressView()
-                                } else {
-                                    Text("发送")
-                                        .fontWeight(.semibold)
+                                Button("重试") {
+                                    Task { await send() }
                                 }
-                                Spacer()
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Color.v2Accent)
+                                .buttonStyle(.plain)
                             }
+                            .padding(.horizontal, 24)
+                            .padding(.top, 14)
                         }
-                        .disabled(!canSend)
                     }
+                    .padding(.bottom, 110)
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
+                .scrollDismissesKeyboard(.interactively)
             }
-            .navigationTitle("写信")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
-                }
-                if hasContent {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button {
-                            discardDraft()
-                        } label: {
-                            Image(systemName: "trash")
-                        }
-                        .accessibilityLabel("丢弃草稿")
+            bottomToolbar
+        }
+        .overlay {
+            if showSendAnimation {
+                Image(systemName: "paperplane.fill")
+                    .font(.system(size: 44))
+                    .foregroundStyle(Color.v2Ink)
+                    .offset(y: planeLifted ? -280 : 0)
+                    .opacity(planeLifted ? 0 : 1)
+                    .onAppear {
+                        withAnimation(.easeInOut(duration: 0.7)) { planeLifted = true }
                     }
-                }
-            }
-            .overlay {
-                if showSendAnimation {
-                    Image(systemName: "paperplane.fill")
-                        .font(.system(size: 44))
-                        .foregroundStyle(.primary)
-                        .offset(y: planeLifted ? -280 : 0)
-                        .opacity(planeLifted ? 0 : 1)
-                        .onAppear {
-                            withAnimation(.easeInOut(duration: 0.7)) { planeLifted = true }
-                        }
-                }
-            }
-            .onAppear { loadDraftIfNeeded() }
-            .onChange(of: recipients) { scheduleDraftSave() }
-            .onChange(of: toInput) { scheduleDraftSave() }
-            .onChange(of: ccRecipients) { scheduleDraftSave() }
-            .onChange(of: ccInput) { scheduleDraftSave() }
-            .onChange(of: bccRecipients) { scheduleDraftSave() }
-            .onChange(of: bccInput) { scheduleDraftSave() }
-            .onChange(of: subject) { scheduleDraftSave() }
-            .onChange(of: bodyText) { scheduleDraftSave() }
-            .onChange(of: selectedAccountId) { scheduleDraftSave() }
-            .fileImporter(
-                isPresented: $isShowingFileImporter,
-                allowedContentTypes: [.item],
-                allowsMultipleSelection: true
-            ) { result in
-                handlePickedFiles(result)
-            }
-            .alert(
-                "附件过大",
-                isPresented: Binding(
-                    get: { oversizeMessage != nil },
-                    set: { if !$0 { oversizeMessage = nil } }
-                )
-            ) {
-                Button("好", role: .cancel) {}
-            } message: {
-                Text(oversizeMessage ?? "")
             }
         }
+        .confirmationDialog("这封信还没发出", isPresented: $showCancelConfirm, titleVisibility: .visible) {
+            Button("保留草稿") {
+                saveDraftTask?.cancel()
+                saveDraft()
+                dismiss()
+            }
+            Button("丢弃草稿", role: .destructive) {
+                discardDraft()
+                dismiss()
+            }
+            Button("继续编辑", role: .cancel) {}
+        }
+        .onAppear { loadDraftIfNeeded() }
+        .onChange(of: recipients) { scheduleDraftSave() }
+        .onChange(of: toInput) { scheduleDraftSave() }
+        .onChange(of: ccRecipients) { scheduleDraftSave() }
+        .onChange(of: ccInput) { scheduleDraftSave() }
+        .onChange(of: bccRecipients) { scheduleDraftSave() }
+        .onChange(of: bccInput) { scheduleDraftSave() }
+        .onChange(of: subject) { scheduleDraftSave() }
+        .onChange(of: bodyText) { scheduleDraftSave() }
+        .onChange(of: selectedAccountId) { scheduleDraftSave() }
+        .fileImporter(
+            isPresented: $isShowingFileImporter,
+            allowedContentTypes: [.item],
+            allowsMultipleSelection: true
+        ) { result in
+            handlePickedFiles(result)
+        }
+        .alert(
+            "附件过大",
+            isPresented: Binding(
+                get: { oversizeMessage != nil },
+                set: { if !$0 { oversizeMessage = nil } }
+            )
+        ) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(oversizeMessage ?? "")
+        }
+    }
+
+    // MARK: - 顶栏 / 来自 / 字段行（Compose 稿）
+
+    /// 左 玻璃「取消」胶囊 / 中 标题 / 右 墨色圆形发送钮（纸飞机）。
+    private var header: some View {
+        HStack {
+            Button {
+                if hasContent { showCancelConfirm = true } else { dismiss() }
+            } label: {
+                Text("取消")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(Color.v2Ink)
+                    .padding(.horizontal, 16)
+                    .frame(height: 36)
+                    .adaptiveGlass(in: Capsule())
+            }
+            .buttonStyle(.plain)
+            Spacer()
+            Text(screenTitle)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Color.v2Ink)
+            Spacer()
+            Button {
+                Task { await send() }
+            } label: {
+                ZStack {
+                    Circle().fill(Color.v2Ink)
+                    if isSending {
+                        ProgressView().tint(Color.v2Background)
+                    } else {
+                        Image(systemName: "paperplane")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Color.v2Background)
+                    }
+                }
+                .frame(width: 36, height: 36)
+                .shadow(color: Color(red: 20 / 255, green: 30 / 255, blue: 50 / 255).opacity(0.28), radius: 7, y: 4)
+                .opacity(canSend || isSending ? 1 : 0.35)
+            }
+            .buttonStyle(.plain)
+            .disabled(!canSend)
+            .accessibilityLabel("发送")
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 16)
+        .padding(.bottom, 14)
+    }
+
+    /// 「来自」行：账号色点 + 地址 + 下箭头，点开选发件账号。
+    private var fromRow: some View {
+        fieldRow("来自") {
+            if fromAccounts.isEmpty {
+                Text("还没有添加账号，请先去设置里添加。")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Color.weakText)
+            } else {
+                Menu {
+                    Picker("发件账号", selection: $selectedAccountId) {
+                        ForEach(fromAccounts) { account in
+                            Text("\(account.displayName)（\(account.emailAddress)）")
+                                .tag(UUID?.some(account.id))
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 7) {
+                        Circle()
+                            .fill(selectedAccount?.color ?? Color.v2Accent)
+                            .frame(width: 8, height: 8)
+                        Text(selectedAccount?.emailAddress ?? "请选择")
+                            .font(.system(size: 14))
+                            .foregroundStyle(Color.v2Ink)
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color.weakText)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        } trailing: { EmptyView() }
+    }
+
+    /// 一行字段（.fr）：左 44 宽 13 号弱化灰标签，右内容，最小高 46，底部细线。
+    /// 没有表单分组线，只有这一道 --line。
+    private func fieldRow<Content: View, Trailing: View>(
+        _ label: String,
+        @ViewBuilder content: () -> Content,
+        @ViewBuilder trailing: () -> Trailing
+    ) -> some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .center, spacing: 10) {
+                Text(label)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.weakText)
+                    .frame(width: 44, alignment: .leading)
+                content()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                trailing()
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 8)
+            .frame(minHeight: 46)
+            Rectangle()
+                .fill(Color.v2Line)
+                .frame(height: 1)
+        }
+    }
+
+    // MARK: - 附件胶囊 / 底部工具条（Compose 稿）
+
+    /// 已选附件（TASK-052）：胶囊卡片（文件图标 + 名字 + 大小 + ×），可逐个移除。
+    @ViewBuilder
+    private var attachmentChips: some View {
+        if !attachments.isEmpty {
+            FlowLayout(spacing: 8) {
+                ForEach(attachments) { attachment in
+                    HStack(spacing: 6) {
+                        Image(systemName: "doc")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color.v2Ink2)
+                        Text(attachment.filename)
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(Color.v2Ink)
+                            .lineLimit(1)
+                        Text(Self.formattedSize(attachment.data.count))
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.weakText)
+                        Button {
+                            attachments.removeAll { $0.id == attachment.id }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(Color.weakText)
+                                .frame(width: 18, height: 18)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("移除附件\(attachment.filename)")
+                    }
+                    .padding(.leading, 10)
+                    .padding(.trailing, 8)
+                    .frame(height: 34)
+                    .background(Color.v2Chip, in: Capsule())
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 22)
+            Text("单个附件不超过 10 MB，超大文件请先压缩或换网盘链接。")
+                .font(.system(size: 12))
+                .foregroundStyle(Color.weakText)
+                .padding(.horizontal, 24)
+                .padding(.top, 8)
+        }
+    }
+
+    /// 底部玻璃小工具条：回形针（添加附件）/ 抄送 / 密送 / 右边「草稿已保存 HH:mm」。
+    private var bottomToolbar: some View {
+        HStack(spacing: 2) {
+            Button {
+                isShowingFileImporter = true
+            } label: {
+                Image(systemName: "paperclip")
+                    .font(.system(size: 17))
+                    .foregroundStyle(Color.v2Ink)
+                    .frame(width: 40, height: 40)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("添加附件")
+            toolbarToggle("抄送", isOn: $showCc)
+            toolbarToggle("密送", isOn: $showBcc)
+            Spacer(minLength: 4)
+            if let draftSavedAt {
+                Text("草稿已保存 \(Self.clockText(draftSavedAt))")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.weakText)
+                    .lineLimit(1)
+                    .padding(.trailing, 12)
+            }
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 6)
+        .frame(height: 48)
+        .adaptiveGlass(in: Capsule())
+        .padding(.horizontal, 20)
+        .padding(.bottom, 8)
+    }
+
+    private func toolbarToggle(_ title: String, isOn: Binding<Bool>) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) { isOn.wrappedValue.toggle() }
+        } label: {
+            Text(title)
+                .font(.system(size: 13.5, weight: isOn.wrappedValue ? .semibold : .regular))
+                .foregroundStyle(isOn.wrappedValue ? Color.v2Ink : Color.v2Ink2)
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .background(isOn.wrappedValue ? Color.v2Chip : Color.clear, in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private static func clockText(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: date)
     }
 
     // MARK: - 收件人胶囊（TASK-012，TASK-057 抽成三栏共用）
 
-    /// 胶囊 token + 输入框 + 联想列表：收件人/抄送/密送三栏同一套写法。
-    @ViewBuilder
+    /// 胶囊 token（20 圆首字母头像 + 名字 + ×）+ 输入框 + 联想列表：
+    /// 收件人/抄送/密送三栏同一套写法。
     private func tokenField(recipients: Binding<[ComposeRecipient]>, input: Binding<String>, placeholder: String) -> some View {
-        // 已选胶囊：点 × 移除。
-        if !recipients.wrappedValue.isEmpty {
-            FlowLayout(spacing: 8) {
-                ForEach(recipients.wrappedValue) { recipient in
-                    HStack(spacing: 4) {
-                        Text(recipient.displayName)
-                            .font(.subheadline)
-                        Button {
-                            recipients.wrappedValue.removeAll { $0.id == recipient.id }
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 10, weight: .bold))
+        VStack(alignment: .leading, spacing: 6) {
+            if !recipients.wrappedValue.isEmpty {
+                FlowLayout(spacing: 6) {
+                    ForEach(recipients.wrappedValue) { recipient in
+                        HStack(spacing: 6) {
+                            Text(Self.initial(of: recipient))
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 20, height: 20)
+                                .background(tokenColor(for: recipient), in: Circle())
+                            Text(recipient.displayName)
+                                .font(.system(size: 13.5, weight: .medium))
+                                .foregroundStyle(Color.v2Ink)
+                                .lineLimit(1)
+                            Button {
+                                recipients.wrappedValue.removeAll { $0.id == recipient.id }
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(Color.weakText)
+                                    .frame(width: 18, height: 18)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("移除 \(recipient.displayName)")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("移除 \(recipient.displayName)")
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background {
-                        Capsule().fill(Color.primary.opacity(0.10))
+                        .padding(.leading, 4)
+                        .padding(.trailing, 6)
+                        .frame(height: 28)
+                        .background(Color.v2Chip, in: Capsule())
                     }
                 }
             }
-            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
-        }
-        TextField(placeholder, text: input)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .keyboardType(.emailAddress)
-            .onSubmit { addTokenFromInput(input: input, recipients: recipients) }
-        // 联想列表：来自已收邮件的发件人。
-        ForEach(suggestions(for: input.wrappedValue)) { contact in
-            Button {
-                addRecipient(contact, to: recipients, input: input)
-            } label: {
-                HStack {
-                    Text(contact.name.isEmpty ? contact.address : contact.name)
-                        .foregroundStyle(.primary)
-                    Spacer()
-                    Text(contact.address)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+            TextField(placeholder, text: input)
+                .font(.system(size: 14))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.emailAddress)
+                .onSubmit { addTokenFromInput(input: input, recipients: recipients) }
+            // 联想列表：来自已收邮件的发件人。
+            ForEach(suggestions(for: input.wrappedValue)) { contact in
+                Button {
+                    addRecipient(contact, to: recipients, input: input)
+                } label: {
+                    HStack {
+                        Text(contact.name.isEmpty ? contact.address : contact.name)
+                            .font(.system(size: 14))
+                            .foregroundStyle(Color.v2Ink)
+                        Spacer()
+                        Text(contact.address)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.weakText)
+                            .lineLimit(1)
+                    }
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
         }
+    }
+
+    private static func initial(of recipient: ComposeRecipient) -> String {
+        let source = recipient.displayName.trimmingCharacters(in: .whitespaces)
+        guard let first = source.first else { return "?" }
+        return String(first).uppercased()
+    }
+
+    private func tokenColor(for recipient: ComposeRecipient) -> Color {
+        if store.demoMode, let color = DemoAvatarPalette.colors[recipient.name] { return color }
+        return SenderAvatarView.color(for: recipient.address)
     }
 
     private func addRecipient(_ contact: ComposeRecipient, to recipients: Binding<[ComposeRecipient]>, input: Binding<String>) {
@@ -412,7 +605,7 @@ struct ComposeView: View {
             subject = prefill.subject
             bodyText = prefill.body
             if let accountId = prefill.accountId,
-               store.accounts.contains(where: { $0.id == accountId }) {
+               fromAccounts.contains(where: { $0.id == accountId }) {
                 selectedAccountId = accountId
             }
             return
@@ -428,7 +621,7 @@ struct ComposeView: View {
         subject = draft.subject
         bodyText = draft.body
         if let accountId = draft.accountId,
-           store.accounts.contains(where: { $0.id == accountId }) {
+           fromAccounts.contains(where: { $0.id == accountId }) {
             selectedAccountId = accountId
         }
     }
@@ -452,10 +645,12 @@ struct ComposeView: View {
         )
         if draft.isEmpty {
             UserDefaults.standard.removeObject(forKey: Self.draftKey)
+            draftSavedAt = nil
             return
         }
         if let data = try? JSONEncoder().encode(draft) {
             UserDefaults.standard.set(data, forKey: Self.draftKey)
+            draftSavedAt = Date()
         }
     }
 
@@ -477,6 +672,7 @@ struct ComposeView: View {
         bodyText = ""
         attachments = []
         errorMessage = nil
+        draftSavedAt = nil
         clearDraft()
     }
 
