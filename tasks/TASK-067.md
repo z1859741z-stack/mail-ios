@@ -17,7 +17,7 @@ status: review
 1. 「稍后回来」标记的清除时机：本轮定的是点开详情即清掉（InboxView 里 selectedMessage 一变就清）。要不要一直留着、或按时间（比如当天）清，请定。
 2. 搜索框在底部是系统行为（Tab role: .search + .searchable，系统把搜索框放到底部），稿子里画的自定义玻璃 pill + 圆形取消按钮没有照做——系统搜索框是否可接受，还是要自绘底部搜索框？
 3. 回流邮件排到各组（来信/订阅）顶部，而不是严格按发信时间排——「回到收件箱顶部」是不是这个意思？
-4. 搜索行样式：本轮仍用旧行样式（44 头像、有摘要行、有未读圆点），v2 行样式（26 头像、无摘要行、无未读圆点）是 TASK-065 的范围，等它合并后由 TASK-070 统一对齐（已起草）；搜索行保留摘要行（稿子 Search 行有片段行）。
+4. 搜索行样式：rebase 后已对齐——搜索行用 TASK-065 的 v2 行样式（26 头像、无未读圆点、未读主题加粗变深），再加 `showSnippet` 只在搜索行显示 12.5 弱化灰的片段行（稿子 Search 行有片段行）；收件箱行仍无摘要行。
 
 改了哪些文件：
 - Core/Models/MailMessage.swift：加 `snoozedReturnedAt: Date?`（默认 nil），到点回到收件箱时记回来的时间；只存本地，不同步服务器。
@@ -43,4 +43,4 @@ status: review
 - 已实测：无（本机 Linux，无 Xcode；Swift 代码本地无法编译，编译验证只以 PR 的 GitHub Actions 结果为准）。
 - 未验证（须真机 / 模拟器）：搜索页标题 + 胶囊同行、本地/服务器两段、「服务器 N · 还在查找…」后缀、命中词蓝色加粗、摘要片段带高亮、底部系统搜索框位置、深色；稍后弹层四行日期（今晚 21:00 / 明天 8:00 / 下周一具体日期）、自选展开、底部说明、点遮罩/下滑取消、深色；到点回流后收件箱组顶出现、标「稍后回来 · 时间」、点开后标记消失；收件箱其余样式不变。
 
-注意：PR #60（TASK-065，等 Hark 合，动了 ipa.yml R13）还开着；本 PR 先合的话，#60 合并前要先 rebase 到新 main（Theme 里 v2Top1/v2Top2/v2Accent 两边同值、InboxView 里 sectionTitleRow / tabRoot / rowContent / searchList 有重叠，rebase 时按新 main 对）。
+注意：写汇报后 PR #60（TASK-065）已由 Hark 合并进 main，本分支已 rebase 到新 main：Theme 里 v2Top1/v2Top2/v2Accent 两边同值已合并、搜索高亮取了本 PR 的 v2Accent；InboxView 里 sectionTitleRow（加 suffix 参数）/ tabRoot / rowContent（加 showSnippet 参数 + 回流标签）/ searchList 已按新 main 对齐；搜索 Tab 背景直接用 065 的 inboxBackground，本 PR 的 searchBackground 已删。
