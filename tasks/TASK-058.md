@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-058 已发送列表：带附件的邮件显示回形针标记
 
