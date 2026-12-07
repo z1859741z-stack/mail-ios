@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-026 完成持久化：已处理 Tab 杀进程不丢
 
