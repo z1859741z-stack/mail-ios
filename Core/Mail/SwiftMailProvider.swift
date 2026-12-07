@@ -308,13 +308,42 @@ actor SwiftMailProvider: MailProvider {
         return try await fetchBody(info: info)
     }
 
-    /// 按 UID 取正文：App 重启后内存里的 id 映射没了，缓存里还留着 UID，
-    /// 用这个接着取。
+    /// 按 UID 取正文：字典里没有时先按 UID 向服务器补取信头（TASK-044），
+    /// App 重启后字典为空也能取；只在服务器上确实没有这封时才报错。
     func fetchBody(uid: UInt32) async throws -> String {
-        guard let info = infosByUID[uid] else {
-            throw RealMailError.messageNotFound
-        }
+        let info = try await resolveInfo(uid: uid)
         return try await fetchBody(info: info)
+    }
+
+    /// 字典里没有时按 UID 向服务器补取一条信头（TASK-044）：
+    /// App 重启后 infosByUID / infosById 都是空的，缓存里只剩 UID，
+    /// 之前直接抛 messageNotFound，缓存邮件打不开。
+    /// 只发一次 UID FETCH（.slim + List-Unsubscribe 头，不标已读），
+    /// 不拉一遍收件箱；服务器上确实没有（已删/已移走）才抛
+    /// messageNotFound。取到的信头记回两个字典，后续同 UID 不再重复取，
+    /// 顺带把按 id 取的路径也修好（id 是账号 id + UID 的稳定哈希）。
+    private func resolveInfo(uid: UInt32) async throws -> MessageInfo {
+        if let info = infosByUID[uid] { return info }
+        guard let settings = Self.serverSettings(for: account.type) else {
+            throw RealMailError.unsupportedAccountType
+        }
+        let server = IMAPServer(host: settings.host, port: settings.port)
+        do {
+            try await server.connect()
+            defer { Task { try? await server.logout() } }
+            try await login(server: server)
+            _ = try await server.selectMailbox("INBOX")
+            guard let info = try await server.fetchMessageInfo(
+                for: UID(uid), options: .slim, headerFields: ["List-Unsubscribe"]
+            ) else {
+                throw RealMailError.messageNotFound
+            }
+            infosByUID[uid] = info
+            infosById[Self.mailMessage(from: info, accountId: account.id).id] = info
+            return info
+        } catch {
+            throw Self.mapError(error)
+        }
     }
 
     private func fetchBody(info: MessageInfo) async throws -> String {
@@ -353,12 +382,10 @@ actor SwiftMailProvider: MailProvider {
         return try await fetchMessageDetail(info: info)
     }
 
-    /// 按 UID 取详情：App 重启后内存里的 id 映射没了，缓存里还留着 UID，
-    /// 用这个接着取。
+    /// 按 UID 取详情：字典里没有时先按 UID 向服务器补取信头（TASK-044），
+    /// App 重启后字典为空也能取；只在服务器上确实没有这封时才报错。
     func fetchMessageDetail(uid: UInt32) async throws -> MessageDetail {
-        guard let info = infosByUID[uid] else {
-            throw RealMailError.messageNotFound
-        }
+        let info = try await resolveInfo(uid: uid)
         return try await fetchMessageDetail(info: info)
     }
 
@@ -423,12 +450,10 @@ actor SwiftMailProvider: MailProvider {
         return try await fetchAttachmentData(info: info, section: section, encoding: encoding)
     }
 
-    /// 按 UID 取附件：App 重启后内存里的 id 映射没了，缓存里还留着 UID，
-    /// 用这个接着取。
+    /// 按 UID 取附件：字典里没有时先按 UID 向服务器补取信头（TASK-044），
+    /// App 重启后字典为空也能取；只在服务器上确实没有这封时才报错。
     func fetchAttachmentData(uid: UInt32, section: String, encoding: String?) async throws -> Data {
-        guard let info = infosByUID[uid] else {
-            throw RealMailError.messageNotFound
-        }
+        let info = try await resolveInfo(uid: uid)
         return try await fetchAttachmentData(info: info, section: section, encoding: encoding)
     }
 

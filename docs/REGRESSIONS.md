@@ -16,3 +16,4 @@ Muse 每个 PR 必须对照本清单自查；Hark 出包前逐条核对，真机
 | R9 | build 3 | 顶栏平铺 QQ 等账号 | 没收成单胶囊菜单 | 代码审查（TASK-014） |
 | R10 | 参考代码 | 开屏覆盖层淡出后挡住全屏点击 | allowsHitTesting 写反 | ipa.yml：源码含 `allowsHitTesting(!isPresented)` 不出包；代码审查（TASK-019） |
 | R11 | 第 4 版审查 | 126 / yeah.net 账号登不上（连了 163 服务器） | `.netease` 统一连 imap/smtp.163.com，不按后缀分流 | ipa.yml：`NeteaseHosts.swift` 里缺 `"126.com"` / `"yeah.net"` 不出包；代码审查（TASK-043） |
+| R12 | 第 5 版 | 重启后打开缓存邮件报「找不到邮件」 | fetchBody / fetchMessageDetail / fetchAttachmentData 的 uid 入口只查内存字典 infosByUID，App 重启后字典为空 | 代码审查（TASK-044）：uid 入口先 resolveInfo 按 UID 向服务器补取信头，服务器上确实没有才报错 |
