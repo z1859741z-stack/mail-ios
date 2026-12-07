@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-044 重启后打开缓存邮件不再报「找不到邮件」
 
