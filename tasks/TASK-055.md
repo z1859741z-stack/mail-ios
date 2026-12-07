@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-055 列表行：长按菜单 + 未读小圆点（第 6 版最前）
 
