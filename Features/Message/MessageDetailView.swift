@@ -101,6 +101,7 @@ struct MessageDetailView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         headerSection
+                        unsubscribeSection
                         bodySection
                         attachmentsSection
                     }
@@ -312,6 +313,94 @@ struct MessageDetailView: View {
                 .padding(12)
                 .background(Color.glassBase, in: RoundedRectangle(cornerRadius: ThemeSize.cardCorner))
             }
+        }
+    }
+
+    // MARK: - 退订入口
+
+    /// 退订入口（TASK-047）：只在有退订目标的订阅邮件上显示，放在头部
+    /// 下方、正文上方，不挡顶栏和底部胶囊；没有该头的邮件不显示。
+    /// 演示模式 detail 是 plainOnly，listUnsubscribe 为 nil，不显示。
+    @ViewBuilder
+    private var unsubscribeSection: some View {
+        if let target = Self.unsubscribeTarget(from: detail?.listUnsubscribe) {
+            Button { tapUnsubscribe(target) } label: {
+                Label("取消订阅", systemImage: "bell.slash")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Color.secondaryText)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    /// 退订目标（TASK-047）：List-Unsubscribe 头解析结果。
+    private enum UnsubscribeTarget {
+        /// http(s)：系统浏览器（Safari）打开，不走 App 内 WebView，不发凭据。
+        case web(URL)
+        /// mailto：跳写信页预填收件人（+ 主题，有的话），不自动发送。
+        case mail(address: String, subject: String?)
+    }
+
+    /// 解析 List-Unsubscribe 头原始值（RFC 8058）：逗号分隔的 `<uri>` 列表，
+    /// 如 `<mailto:unsub@example.com?subject=unsubscribe>, <https://example.com/unsub>`。
+    /// 两个都有时优先网页链接（一键退订的常规做法）；都解析不出返回 nil。
+    private static func unsubscribeTarget(from rawValue: String?) -> UnsubscribeTarget? {
+        guard let rawValue, !rawValue.isEmpty else { return nil }
+        var webURL: URL?
+        var mail: (address: String, subject: String?)?
+        var searchFrom = rawValue.startIndex
+        while let open = rawValue[searchFrom...].firstIndex(of: "<"),
+              let close = rawValue[open...].firstIndex(of: ">") {
+            let uri = String(rawValue[rawValue.index(after: open)..<close])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let lower = uri.lowercased()
+            if lower.hasPrefix("mailto:") {
+                if mail == nil { mail = parseMailto(uri) }
+            } else if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
+                if webURL == nil { webURL = URL(string: uri) }
+            }
+            searchFrom = rawValue.index(after: close)
+            if searchFrom >= rawValue.endIndex { break }
+        }
+        if let webURL { return .web(webURL) }
+        if let mail { return .mail(address: mail.address, subject: mail.subject) }
+        return nil
+    }
+
+    /// 解析 `mailto:地址?subject=主题`：地址去百分号编码，主题取 query 里的
+    /// subject（没有就 nil）；地址为空或不像邮箱时返回 nil。
+    private static func parseMailto(_ uri: String) -> (address: String, subject: String?)? {
+        let afterScheme = uri.dropFirst("mailto:".count)
+        let addressPart = afterScheme.split(separator: "?", maxSplits: 1).first.map(String.init) ?? ""
+        let address = (addressPart.removingPercentEncoding ?? addressPart)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !address.isEmpty, address.contains("@") else { return nil }
+        var subject: String?
+        if let qIndex = afterScheme.firstIndex(of: "?") {
+            let query = afterScheme[afterScheme.index(after: qIndex)...]
+            for pair in query.split(separator: "&") {
+                let kv = pair.split(separator: "=", maxSplits: 1)
+                if kv.count == 2, kv[0].lowercased() == "subject" {
+                    subject = String(kv[1]).removingPercentEncoding
+                }
+            }
+        }
+        return (address, subject)
+    }
+
+    /// 点退订：网页目标用系统浏览器打开；mailto 目标跳写信页预填，不自动发送。
+    private func tapUnsubscribe(_ target: UnsubscribeTarget) {
+        switch target {
+        case .web(let url):
+            UIApplication.shared.open(url)
+        case .mail(let address, let subject):
+            composePrefill = ComposePrefill(
+                recipients: [ComposeRecipient(name: "", address: address)],
+                subject: subject ?? "",
+                body: "",
+                accountId: message.accountId
+            )
+            showCompose = true
         }
     }
 

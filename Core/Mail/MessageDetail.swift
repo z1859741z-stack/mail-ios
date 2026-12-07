@@ -23,6 +23,11 @@ struct MessageDetail: Sendable {
     var to: [String]
     /// 抄送地址（Cc 头）。
     var cc: [String]
+    /// List-Unsubscribe 头原始值（TASK-047）：详情页退订入口解析用；
+    /// nil 表示没有该头。只在详情取到时有（列表拉取时已随信头取到，
+    /// 见 SwiftMailProvider；缓存/演示邮件没有）；
+    /// 演示模式走 plainOnly，本字段为 nil，不显示退订入口。
+    var listUnsubscribe: String? = nil
 
     struct InlineImage: Sendable, Hashable {
         /// Content-ID，不带尖括号（与 HTML 里 `cid:xxx` 的 xxx 对应）。

@@ -435,13 +435,19 @@ actor SwiftMailProvider: MailProvider {
                     encoding: part.encoding
                 )
             }
+            // TASK-047：退订入口用 List-Unsubscribe 原始值；info 是列表拉取
+            // 或 resolveInfo 时取到的信头（.slim + headerFields），不用
+            // 再为这一个头多发一次请求；值为空当没有该头。
+            let rawUnsubscribe = info.additionalFields?["list-unsubscribe"]?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
             return MessageDetail(
                 htmlBody: message.htmlBody,
                 plainText: message.textBody ?? message.preview(),
                 inlineImages: inlineImages,
                 attachments: attachments,
                 to: message.to,
-                cc: message.cc
+                cc: message.cc,
+                listUnsubscribe: (rawUnsubscribe?.isEmpty == false) ? rawUnsubscribe : nil
             )
         } catch {
             throw Self.mapError(error)
