@@ -1,4 +1,6 @@
 import SwiftUI
+import UIKit
+import UserNotifications
 
 /// 设置页：已添加的账号列表，可删；加账号进添加页。
 /// 没加账号时收件箱显示示例邮件，加了就走真实收信。
@@ -20,6 +22,8 @@ struct AccountsView: View {
     @AppStorage("backgroundRefreshEnabled") private var backgroundRefreshEnabled = true
     @State private var showAdd = false
     @State private var showSent = false
+    /// 通知授权状态（TASK-040）：设置页出现时读一次，不轮询。
+    @State private var notificationSettings: UNNotificationSettings?
 
     var body: some View {
         NavigationStack {
@@ -101,6 +105,21 @@ struct AccountsView: View {
                     Text("开着时系统会定期在后台同步收件箱，有新邮件时发本地通知（只显示发件人和主题，不含正文内容）。刷新时机、流量由系统决定，不自己保活；关掉后不再后台同步，打开 App 时照常同步。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                    // 通知状态（TASK-040）：读系统授权，角标未开或通知未开时
+                    // 给去系统设置的入口；演示模式不影响这一行。
+                    if let settings = notificationSettings {
+                        Text(notificationStatusText(settings))
+                        if settings.authorizationStatus != .authorized || settings.badgeSetting != .enabled {
+                            Text("通知或角标没开时，新邮件不会显示角标数字。请在系统设置里打开通知，并确认角标已开启。")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            Button("去设置") {
+                                if let url = URL(string: UIApplication.openSettingsURLString) {
+                                    UIApplication.shared.open(url)
+                                }
+                            }
+                        }
+                    }
                 }
                 .onChange(of: backgroundRefreshEnabled) {
                     BackgroundRefreshManager.shared.applyEnabledSetting()
@@ -113,6 +132,12 @@ struct AccountsView: View {
                 }
             }
             .navigationTitle("设置")
+            .onAppear {
+                // TASK-040：设置页出现时读一次通知授权状态，不轮询、不常驻监听。
+                Task { @MainActor in
+                    notificationSettings = await UNUserNotificationCenter.current().notificationSettings()
+                }
+            }
             .sheet(isPresented: $showAdd) {
                 AddAccountView(store: store)
             }
@@ -120,5 +145,17 @@ struct AccountsView: View {
                 SentView(store: store)
             }
         }
+    }
+
+    /// 通知状态文案（TASK-040）：已授权且角标开着才算完全开启；
+    /// 未授权 / 未决定 / 被拒都显示「未开启」。
+    private func notificationStatusText(_ settings: UNNotificationSettings) -> String {
+        guard settings.authorizationStatus == .authorized else { return "通知：未开启" }
+        guard settings.badgeSetting == .enabled else { return "通知：角标未开启" }
+        var enabled: [String] = []
+        if settings.alertSetting == .enabled { enabled.append("横幅") }
+        if settings.soundSetting == .enabled { enabled.append("声音") }
+        if settings.badgeSetting == .enabled { enabled.append("角标") }
+        return "通知：已开启（\(enabled.joined(separator: "、"))）"
     }
 }
