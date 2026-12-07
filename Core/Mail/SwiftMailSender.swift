@@ -9,6 +9,8 @@ enum SwiftMailSender {
         case noCredential
         case unsupportedAccountType
         case invalidRecipient(String)
+        case invalidCcRecipient(String)
+        case invalidBccRecipient(String)
         case senderRejected
         case loginFailed
         case tokenExpired
@@ -31,10 +33,14 @@ enum SwiftMailSender {
     /// 发一封纯文本邮件，可带附件。收件人可以多个（逗号分隔后传进来）。
     /// 附件用 SwiftMail 现成的 `Email.attachments` / `Attachment` 拼 MIME，
     /// 不另加发信库、不自己造 MIME 编码。
+    /// 抄送/密送（TASK-057）：直接用 SwiftMail 现成的 `Email.ccRecipients` /
+    /// `Email.bccRecipients`；SMTP 发送时密送只走 RCPT、不写进信头，
+    /// 密送人互相看不到（库已保证）；APPEND 到服务器已发送箱的那份是
+    /// 发件人自己留存的副本，库会带 Bcc 头，那是正常行为（Apple Mail 同样）。
     /// 返回组装好的 Email：调用方复用它做服务器已发送同步（TASK-028），别另起一套。
     /// 发之前先定好 Message-ID（发件域名 + UUID），SMTP 和 APPEND 共用同一个，
     /// 这样已发送里的那封就是发出去的那封（SwiftMail 的 Email.messageID 就是为这设计的）。
-    static func send(from account: Account, to recipients: [String], subject: String, body: String, attachments: [Attachment] = []) async throws -> Email {
+    static func send(from account: Account, to recipients: [String], cc: [String] = [], bcc: [String] = [], subject: String, body: String, attachments: [Attachment] = []) async throws -> Email {
         guard let settings = smtpSettings(for: account.type, emailAddress: account.emailAddress) else {
             throw SendError.unsupportedAccountType
         }
@@ -42,9 +48,17 @@ enum SwiftMailSender {
         if let bad = recipients.first(where: { !isValidEmail($0) }) {
             throw SendError.invalidRecipient(bad)
         }
+        if let bad = cc.first(where: { !isValidEmail($0) }) {
+            throw SendError.invalidCcRecipient(bad)
+        }
+        if let bad = bcc.first(where: { !isValidEmail($0) }) {
+            throw SendError.invalidBccRecipient(bad)
+        }
         var email = Email(
             sender: EmailAddress(name: nil, address: account.emailAddress),
             recipients: recipients.map { EmailAddress(name: nil, address: $0) },
+            ccRecipients: cc.map { EmailAddress(name: nil, address: $0) },
+            bccRecipients: bcc.map { EmailAddress(name: nil, address: $0) },
             subject: subject,
             textBody: body,
             attachments: attachments.isEmpty ? nil : attachments
@@ -139,6 +153,10 @@ extension SwiftMailSender.SendError: LocalizedError {
                 return "收件人地址无效，请检查后重新输入"
             }
             return "收件人 \(address) 无效，请检查后重新输入"
+        case .invalidCcRecipient(let address):
+            return "抄送地址 \(address) 无效，请检查后重新输入"
+        case .invalidBccRecipient(let address):
+            return "密送地址 \(address) 无效，请检查后重新输入"
         case .senderRejected:
             return "发件人地址被服务器拒绝，请检查发件账号"
         case .loginFailed:

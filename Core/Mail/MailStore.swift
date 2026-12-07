@@ -706,23 +706,33 @@ final class MailStore {
 
     // MARK: - 发信
 
+    /// 逗号分隔的地址串拆成数组（收件人/抄送/密送共用，TASK-057）。
+    private static func parseAddresses(_ text: String) -> [String] {
+        text.split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
+
     /// 发一封邮件，可带附件。返回 nil 表示成功，否则是中文错误。
     /// 成功后在本地记一条已发送（服务器已发送箱同步以后再说）。
     /// 演示模式下不发：不发起任何 SMTP 请求。
     /// 附件数据只过内存：不进 SwiftData（SentMessage 不记附件）、不进日志。
-    func sendMail(from account: Account, toText: String, subject: String, body: String, attachments: [Attachment] = []) async -> String? {
+    /// 抄送/密送（TASK-057）：抄送和密送地址只发、不记进本地 SentMessage；
+    /// 密送尤其绝不进 SentMessage、绝不进日志。服务器已发送箱那份
+    /// APPEND 副本自带 Cc 头（Bcc 头只在发件人自己的已发送箱里），见
+    /// SwiftMailSender 的注释。
+    func sendMail(from account: Account, toText: String, ccText: String = "", bccText: String = "", subject: String, body: String, attachments: [Attachment] = []) async -> String? {
         if demoMode {
             return "演示模式已开启，关闭演示模式后才能发送邮件"
         }
-        let recipients = toText
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
+        let recipients = Self.parseAddresses(toText)
+        let cc = Self.parseAddresses(ccText)
+        let bcc = Self.parseAddresses(bccText)
         guard !recipients.isEmpty else {
             return "请先填写收件人"
         }
         do {
-            let email = try await SwiftMailSender.send(from: account, to: recipients, subject: subject, body: body, attachments: attachments)
+            let email = try await SwiftMailSender.send(from: account, to: recipients, cc: cc, bcc: bcc, subject: subject, body: body, attachments: attachments)
             // TASK-028：SMTP 成功后，把同一封 APPEND 到服务器已发送文件夹。
             // Gmail 跳过：SMTP 发信后服务器自动存一份到 [Gmail]/Sent Mail，再 APPEND
             // 会重复（真机核实见任务汇报）。映射不到已发送文件夹时不 APPEND，
