@@ -218,6 +218,16 @@ struct InboxView: View {
         headerOffset >= 0 ? 1 : max(0, 1 + Double(headerOffset) / 120)
     }
 
+    /// headerRow 的身份（R13）：行高受这三个状态影响——收件箱从空到有
+    /// （同步完成）、上次同步时间出现、全部标为已读按钮出现/消失。
+    /// List（UITableView）会缓存行高，内容变高后不一定重测，底下的控件
+    /// 会被裁掉；身份一变就当成新行重建、重测。只在状态翻转时变一次，
+    /// 平时不抖。真机验证时看：同步完成后分类切换、仅看未读、全部标为
+    /// 已读、上次同步是不是都出现了，行高有没有闪一下。
+    private var headerRowID: String {
+        "\(store.messages.isEmpty)-\(store.lastSyncAt != nil)-\(visibleUnreadMessages.isEmpty)"
+    }
+
     // MARK: - 主体
 
     var body: some View {
@@ -384,6 +394,12 @@ struct InboxView: View {
         .scrollContentBackground(.hidden)
         .coordinateSpace(name: "InboxScroll")
         .onPreferenceChange(HeaderOffsetKey.self, perform: handleHeaderOffset)
+        // R13：开屏退场后重取淡出基线。基线第一次取到的值可能来自开屏
+        // 动画/布局未稳时的偏移，之后静止时 headerOpacity 也小于 1，
+        // 整块头部看起来发淡；退场完成、布局稳了之后重取一次。
+        .onChange(of: entranceAppeared) { _, appeared in
+            if appeared { headerBaseline = nil }
+        }
         .animation(.easeInOut(duration: 0.25), value: store.messages)
         .overlay(alignment: .top) {
             pullIndicator
@@ -466,6 +482,9 @@ struct InboxView: View {
             }
         )
         .opacity(headerOpacity)
+        // R13：行高影响状态一变就重建重测（见 headerRowID），防 List
+        // 缓存的旧行高把新增的控件裁掉。
+        .id(headerRowID)
     }
 
     /// 下拉刷新指示：小海鸥 + 细字，拉过阈值变「松开刷新」。
@@ -833,10 +852,14 @@ struct InboxView: View {
                 HStack(alignment: .firstTextBaseline) {
                     // 未读小圆点（TASK-055）：只在未读时显示；SPEC 未读色
                     // #E2554F，Theme 令牌 unreadBadge，深浅色都看得见。
+                    // R13：圆点没有文字基线，放在 .firstTextBaseline 的
+                    // HStack 里时垂直位置由系统兜底，容易被顶出/裁掉；
+                    // 显式把圆心定在文字基线上，位置不再靠猜。
                     if !message.isRead {
                         Circle()
                             .fill(Color.unreadBadge)
                             .frame(width: 8, height: 8)
+                            .alignmentGuide(.firstTextBaseline) { d in d.height / 2 }
                     }
                     Self.highlighted(senderDisplayName, query: highlight)
                         .font(.headline)
