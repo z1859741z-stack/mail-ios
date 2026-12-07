@@ -8,6 +8,14 @@ import SwiftUI
 /// 上滑动画再退出；发送失败可重试；列表风格与收件箱一致。
 struct ComposeView: View {
     let store: MailStore
+    /// 写信预填（TASK-031）：回复/全部回复/转发时带过来的收件人/主题/正文；
+    /// nil 表示新写。
+    let prefill: ComposePrefill?
+
+    init(store: MailStore, prefill: ComposePrefill? = nil) {
+        self.store = store
+        self.prefill = prefill
+    }
 
     @Environment(\.dismiss) private var dismiss
     @State private var selectedAccountId: UUID?
@@ -256,6 +264,18 @@ struct ComposeView: View {
     private func loadDraftIfNeeded() {
         guard !draftLoaded else { return }
         draftLoaded = true
+        // 预填优先（TASK-031）：回复/转发进来时直接用预填内容，不读旧草稿；
+        // 预填内容随后经自动保存进草稿，关掉重进也能恢复，不丢。
+        if let prefill {
+            recipients = prefill.recipients
+            subject = prefill.subject
+            bodyText = prefill.body
+            if let accountId = prefill.accountId,
+               store.accounts.contains(where: { $0.id == accountId }) {
+                selectedAccountId = accountId
+            }
+            return
+        }
         guard let data = UserDefaults.standard.data(forKey: Self.draftKey),
               let draft = try? JSONDecoder().decode(Draft.self, from: data),
               !draft.isEmpty else { return }
@@ -329,12 +349,22 @@ struct ComposeView: View {
 }
 
 /// 收件人胶囊（TASK-012）：姓名 + 地址；存草稿时一起编进 JSON。
-private struct ComposeRecipient: Identifiable, Hashable, Codable {
+/// TASK-031 起不再 private：预填（ComposePrefill）也要用它组装收件人。
+struct ComposeRecipient: Identifiable, Hashable, Codable {
     var id = UUID()
     var name: String
     var address: String
 
     var displayName: String { name.isEmpty ? address : name }
+}
+
+/// 写信预填（TASK-031）：回复/全部回复/转发时带过来的内容。
+/// 收件人沿用 ComposeRecipient 胶囊；发件账号默认用原信所在的账号。
+struct ComposePrefill {
+    var recipients: [ComposeRecipient]
+    var subject: String
+    var body: String
+    var accountId: UUID?
 }
 
 /// 自动换行的胶囊容器（TASK-012）：SwiftUI 没有内置 token 输入框，

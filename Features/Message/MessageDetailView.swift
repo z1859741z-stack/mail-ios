@@ -46,6 +46,9 @@ struct MessageDetailView: View {
     @State private var showCapsule = true
     @State private var lastScrollOffset: CGFloat = 0
     @State private var showSnoozeSheet = false
+    /// 写信（TASK-031）：回复/全部回复/转发打开的写信页，带预填。
+    @State private var showCompose = false
+    @State private var composePrefill: ComposePrefill?
     @State private var previewURL: URL?
     @State private var toastMessage: String?
 
@@ -146,6 +149,9 @@ struct MessageDetailView: View {
             )
         }
         .quickLookPreview($previewURL)
+        .sheet(isPresented: $showCompose) {
+            ComposeView(store: store, prefill: composePrefill)
+        }
     }
 
     // MARK: - 顶栏
@@ -194,6 +200,10 @@ struct MessageDetailView: View {
                 .buttonStyle(.plain)
                 .background(mode == .reading ? Color.primaryText.opacity(0.12) : .clear, in: Circle())
                 Menu {
+                    // 回复 / 全部回复 / 转发（TASK-031）：点后打开写信页并预填。
+                    Button("回复") { openCompose(.reply) }
+                    Button("全部回复") { openCompose(.replyAll) }
+                    Button("转发") { openCompose(.forward) }
                     Button("标为未读") {
                         store.markUnread(message)
                         dismiss()
@@ -207,8 +217,6 @@ struct MessageDetailView: View {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         showToast("已复制发件人地址")
                     }
-                    // 回复 / 全部回复 / 转发：要等 TASK-012 给写信加预填
-                    // （收件人/主题/引用正文），这里先不挂空按钮，见汇报。
                 } label: {
                     Image(systemName: "ellipsis")
                         .foregroundStyle(Color.primaryText)
@@ -404,6 +412,71 @@ struct MessageDetailView: View {
     }
 
     // MARK: - 动作
+
+    /// 回复方式（TASK-031）。
+    private enum ReplyKind {
+        case reply
+        case replyAll
+        case forward
+    }
+
+    /// 打开写信页并预填（TASK-031）：收件人/主题/引用正文。
+    /// 全部回复的收件人要原信 To 列表，详情还没取到时只剩发件人
+    /// （详情一般在点菜单前已取到，见汇报）。
+    private func openCompose(_ kind: ReplyKind) {
+        composePrefill = makePrefill(kind)
+        showCompose = true
+    }
+
+    private func makePrefill(_ kind: ReplyKind) -> ComposePrefill {
+        let sender = ComposeRecipient(name: message.senderName, address: message.senderAddress)
+        let quoted = quotedBody()
+        switch kind {
+        case .reply:
+            return ComposePrefill(
+                recipients: [sender],
+                subject: Self.prefixedSubject(message.subject, prefix: "Re:"),
+                body: quoted,
+                accountId: message.accountId
+            )
+        case .replyAll:
+            var recipients = [sender]
+            let ownAddress = store.accounts.first { $0.id == message.accountId }?.emailAddress.lowercased()
+            for address in detail?.to ?? [] {
+                let lower = address.lowercased()
+                guard lower != sender.address.lowercased(), lower != ownAddress,
+                      !recipients.contains(where: { $0.address.lowercased() == lower }) else { continue }
+                recipients.append(ComposeRecipient(name: "", address: address))
+            }
+            return ComposePrefill(
+                recipients: recipients,
+                subject: Self.prefixedSubject(message.subject, prefix: "Re:"),
+                body: quoted,
+                accountId: message.accountId
+            )
+        case .forward:
+            return ComposePrefill(
+                recipients: [],
+                subject: Self.prefixedSubject(message.subject, prefix: "Fw:"),
+                body: quoted,
+                accountId: message.accountId
+            )
+        }
+    }
+
+    /// 主题加前缀，已有（不区分大小写）不重复加。
+    private static func prefixedSubject(_ subject: String, prefix: String) -> String {
+        let trimmed = subject.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = prefix.dropLast().lowercased() // "re" / "fw"
+        if trimmed.lowercased().hasPrefix(key + ":") { return subject }
+        return "\(prefix) \(subject)"
+    }
+
+    /// 引用原文（TASK-031）：发件人、时间、原文，纯文本。
+    private func quotedBody() -> String {
+        let text = detail?.plainText ?? message.body
+        return "\n\n---\n发件人：\(message.senderName) <\(message.senderAddress)>\n时间：\(Self.fullDateText(for: message.date))\n\n\(text)"
+    }
 
     private func toggleStar() {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
