@@ -51,6 +51,13 @@ struct MessageDetailView: View {
     @State private var composePrefill: ComposePrefill?
     @State private var previewURL: URL?
     @State private var toastMessage: String?
+    /// 附件下载状态（TASK-033）：正在下的附件 id + 取消用的 Task；
+    /// 超大附件先弹确认（pendingLargeAttachment）。
+    @State private var downloadingAttachmentIds: Set<String> = []
+    @State private var downloadTasks: [String: Task<Void, Never>] = [:]
+    @State private var pendingLargeAttachment: MailAttachment?
+    /// 超大附件先确认再下：阈值由 Hark 定（见 TASK-033 汇报），先按 10 MB 做。
+    private static let largeAttachmentConfirmBytes = 10 * 1024 * 1024
 
     init(message: MailMessage, store: MailStore) {
         self.message = message
@@ -149,6 +156,25 @@ struct MessageDetailView: View {
             )
         }
         .quickLookPreview($previewURL)
+        .onChange(of: previewURL) { old, new in
+            // TASK-033：Quick Look 关掉后删临时文件（换另一个附件时旧的也删）。
+            if let old, old != new {
+                try? FileManager.default.removeItem(at: old)
+            }
+        }
+        .alert(
+            "下载这个附件？",
+            isPresented: Binding(
+                get: { pendingLargeAttachment != nil },
+                set: { if !$0 { pendingLargeAttachment = nil } }
+            ),
+            presenting: pendingLargeAttachment
+        ) { attachment in
+            Button("下载") { startDownload(attachment) }
+            Button("取消", role: .cancel) { pendingLargeAttachment = nil }
+        } message: { attachment in
+            Text("“\(attachment.filename)”\(attachment.sizeText.map { "（\($0)）" } ?? "")，现在下载。")
+        }
         .sheet(isPresented: $showCompose) {
             ComposeView(store: store, prefill: composePrefill)
         }
@@ -347,31 +373,52 @@ struct MessageDetailView: View {
                         .font(ThemeFont.sectionTitle)
                         .foregroundStyle(Color.weakText)
                     ForEach(detail.attachments) { attachment in
-                        Button { openAttachment(attachment) } label: {
+                        if downloadingAttachmentIds.contains(attachment.id) {
+                            // 正在下：进度条 + 取消，不再是可点的行。
                             HStack(spacing: 12) {
-                                Image(systemName: "doc")
-                                    .foregroundStyle(Color.secondaryText)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(attachment.filename)
-                                        .font(.subheadline)
-                                        .foregroundStyle(Color.primaryText)
-                                        .lineLimit(1)
-                                    if let sizeText = attachment.sizeText {
-                                        Text(sizeText)
-                                            .font(ThemeFont.dateText)
-                                            .foregroundStyle(Color.weakText)
-                                    }
-                                }
+                                attachmentRowContent(attachment, statusText: "正在下载…")
                                 Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.footnote)
-                                    .foregroundStyle(Color.weakText)
+                                ProgressView()
+                                Button("取消") { cancelDownload(attachment) }
+                                    .font(.subheadline)
+                                    .foregroundStyle(Color.primaryText)
                             }
                             .padding(12)
                             .background(Color.glassBase, in: RoundedRectangle(cornerRadius: ThemeSize.cardCorner))
+                        } else {
+                            Button { tapAttachment(attachment) } label: {
+                                HStack(spacing: 12) {
+                                    attachmentRowContent(attachment, statusText: attachment.sizeText)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.footnote)
+                                        .foregroundStyle(Color.weakText)
+                                }
+                                .padding(12)
+                                .background(Color.glassBase, in: RoundedRectangle(cornerRadius: ThemeSize.cardCorner))
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
+                }
+            }
+        }
+    }
+
+    /// 附件行共用的图标 + 文件名 + 大小/状态（TASK-033：下载中和平时共用）。
+    private func attachmentRowContent(_ attachment: MailAttachment, statusText: String?) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "doc")
+                .foregroundStyle(Color.secondaryText)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(attachment.filename)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.primaryText)
+                    .lineLimit(1)
+                if let statusText {
+                    Text(statusText)
+                        .font(ThemeFont.dateText)
+                        .foregroundStyle(Color.weakText)
                 }
             }
         }
@@ -521,13 +568,64 @@ struct MessageDetailView: View {
         }
     }
 
+    /// 附件点一下（TASK-033）：已有数据直接打开；没有就现下；
+    /// 超过阈值先弹确认。SwiftMail 的 fetchPart 不给字节进度，
+    /// 下载中只显示转圈 + 取消（见汇报）。
+    private func tapAttachment(_ attachment: MailAttachment) {
+        if attachment.data != nil {
+            openAttachment(attachment)
+            return
+        }
+        if let size = attachment.size, size > Self.largeAttachmentConfirmBytes {
+            pendingLargeAttachment = attachment
+            return
+        }
+        startDownload(attachment)
+    }
+
+    /// 现下一个附件：只下这一个 part（BODY.PEEK，不标已读），
+    /// 下完写临时文件给 Quick Look，数据不留内存。
+    private func startDownload(_ attachment: MailAttachment) {
+        guard downloadingAttachmentIds.insert(attachment.id).inserted else { return }
+        let task = Task {
+            do {
+                let data = try await store.fetchAttachmentData(message: message, attachment: attachment)
+                try Task.checkCancellation()
+                await MainActor.run { openAttachmentData(data, filename: attachment.filename) }
+            } catch is CancellationError {
+                // 用户点的取消：静默回 idle，不弹提示。
+            } catch {
+                await MainActor.run { showToast("下载失败：\(MailStore.chineseError(error))") }
+            }
+            await MainActor.run {
+                downloadingAttachmentIds.remove(attachment.id)
+                downloadTasks.removeValue(forKey: attachment.id)
+            }
+        }
+        downloadTasks[attachment.id] = task
+    }
+
+    /// 取消下载：Task 取消后静默回 idle；底层 FETCH 可能跑完才释放连接
+    ///（SwiftMail 只在检查点响应取消，见 TASK-033 汇报）。
+    private func cancelDownload(_ attachment: MailAttachment) {
+        downloadTasks[attachment.id]?.cancel()
+        downloadTasks.removeValue(forKey: attachment.id)
+        downloadingAttachmentIds.remove(attachment.id)
+    }
+
     /// 附件点开：数据写临时文件，Quick Look 打开。
     private func openAttachment(_ attachment: MailAttachment) {
         guard let data = attachment.data else {
             showToast("附件数据还没取到，请重试")
             return
         }
-        let safeName = attachment.filename
+        openAttachmentData(data, filename: attachment.filename)
+    }
+
+    /// 下载好的数据写临时文件给 Quick Look（TASK-033：数据不留内存，
+    /// 文件在 Quick Look 关掉后删，见 previewURL 的 onChange）。
+    private func openAttachmentData(_ data: Data, filename: String) {
+        let safeName = filename
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "\\", with: "_")
         let url = FileManager.default.temporaryDirectory

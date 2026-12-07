@@ -979,6 +979,20 @@ final class MailStore {
         return .plainOnly(message.body)
     }
 
+    /// 按需取一个附件的数据（TASK-033）：只下这一个 part，不整封取。
+    /// 演示模式没有附件（plainOnly），不会走到这里；没接真实账号时抛错。
+    func fetchAttachmentData(message: MailMessage, attachment: MailAttachment) async throws -> Data {
+        guard let provider = realProviders[message.accountId] else {
+            throw SwiftMailProvider.RealMailError.messageNotFound
+        }
+        if let uid = message.imapUID {
+            return try await provider.fetchAttachmentData(
+                uid: uid, section: attachment.section, encoding: attachment.encoding)
+        }
+        return try await provider.fetchAttachmentData(
+            id: message.id, section: attachment.section, encoding: attachment.encoding)
+    }
+
     /// 先走网络取，失败再读缓存，最后才用列表里已有的正文（Mock 才有）。
     /// 演示模式：虚构正文本来就在内存里，不连网、不读缓存。
     func fetchBody(id: UUID, fallback: String) async -> String {
