@@ -1,6 +1,7 @@
 import Foundation
 import SwiftData
 import SwiftUI
+import UserNotifications
 import WidgetKit
 
 /// App 级状态：真实账号（SwiftData 存元数据）+ 各家 IMAP 拉取 +
@@ -63,6 +64,9 @@ final class MailStore {
     private var loadedPages = 0
     /// 上次同步完成的时间：回前台 60 秒内不重复拉。
     private var lastSyncAt: Date?
+    /// 上次真正推给系统的角标数（TASK-032）：只在 setBadgeCount 成功后
+    /// 更新；授权没开时不记，免得用户之后在设置里开了角标却不再推。
+    private var lastAppliedBadgeCount: Int?
     /// 上次翻页开始的时间：1 秒内重复触发只算一次。
     private var lastLoadMoreAt: Date?
     /// 指数退避重试（TASK-016）：连续网络失败次数 + 待重试任务。
@@ -183,6 +187,7 @@ final class MailStore {
         pendingSyncOps.removeAll { $0.accountId == account.id }
         loadAccounts()
         messages.removeAll { $0.accountId == account.id }
+        refreshAppBadge()
     }
 
     /// 同步开关（TASK-012）：改 StoredAccount 里的 syncEnabled 并重载
@@ -206,6 +211,7 @@ final class MailStore {
             row.isRead = true
             try? context.save()
         }
+        refreshAppBadge()
         guard let uid = message.imapUID,
               let provider = realProviders[message.accountId],
               !demoMode else { return }
@@ -233,6 +239,7 @@ final class MailStore {
             row.isRead = false
             try? context.save()
         }
+        refreshAppBadge()
         // 用户最新的操作为准：队列里没补发的标已读作废（TASK-024），
         // 否则重试会把这封又标回已读。
         removePendingOps(messageId: message.id, kind: .seen)
@@ -267,6 +274,7 @@ final class MailStore {
         try? context.save()
         // 已完成的邮件不再留在「稍后」里。
         cancelDefer(message)
+        refreshAppBadge()
         guard let uid = message.imapUID, let provider = realProviders[message.accountId] else { return }
         Task {
             do {
@@ -282,6 +290,7 @@ final class MailStore {
                     row.doneAt = nil
                     try? context.save()
                 }
+                refreshAppBadge()
                 archiveError = Self.chineseError(error)
                 let shown = archiveError
                 Task {
@@ -310,6 +319,7 @@ final class MailStore {
             row.doneAt = nil
             try? context.save()
         }
+        refreshAppBadge()
     }
 
     /// 星标切换：内存 + 缓存一起改；真实邮件后台把 \Flagged 同步到
@@ -402,6 +412,9 @@ final class MailStore {
             }
         }
         if changed { try? context.save() }
+        // 到点的稍后回到收件箱，未读数变了，角标跟着变（syncInbox 里
+        // 的 defer 也会再算一次，数量没变就是空操作）。
+        refreshAppBadge()
     }
 
     /// 把缓存里的完成状态贴回刚拉到的邮件上，并把已归档（服务器已无）的
@@ -481,6 +494,7 @@ final class MailStore {
             guard !Task.isCancelled else { return }
             await commitDeletion(message)
         }
+        refreshAppBadge()
     }
 
     /// 撤销删除：取消提交，把邮件放回列表（真实邮件同时恢复缓存行）。
@@ -497,6 +511,7 @@ final class MailStore {
             upsertCache(message)
             try? context.save()
         }
+        refreshAppBadge()
     }
 
     /// 把一封已移出的邮件提交到服务器已删除文件夹；只由删除流程调。
@@ -753,6 +768,8 @@ final class MailStore {
         lastLoadMoreAt = Date()
         isLoadingMore = true
         defer { isLoadingMore = false }
+        // TASK-032：翻页也可能带回未读邮件，同步完重算角标。
+        defer { refreshAppBadge() }
         let page = await fetchPageFromServer(page: loadedPages)
         let fresh = page.messages.filter {
             $0.id != pendingDeletion?.id && !pendingDeleteIds.contains($0.id)
@@ -787,6 +804,9 @@ final class MailStore {
     private func syncInbox() async {
         isLoading = true
         defer { isLoading = false }
+        // TASK-032：任何出口（演示/没账号/全挂/成功）都重算一次角标；
+        // 演示模式和数量没变时 refreshAppBadge 内部直接返回。
+        defer { refreshAppBadge() }
         if demoMode {
             // 演示模式：只用虚构数据，不连网、不读真实缓存。
             // 本轮删掉的虚构邮件不再出现（deletedMockIds）。
@@ -1059,6 +1079,34 @@ final class MailStore {
         let descriptor = FetchDescriptor<CachedMessage>()
         let rows = (try? context.fetch(descriptor)) ?? []
         return Set(rows.map(\.id))
+    }
+
+    // MARK: - App 图标角标（TASK-032）
+
+    /// 按 SwiftData 缓存里的未读数更新桌面角标，口径与小组件/收件箱一致：
+    /// 未读、未完成、没稍后。演示模式不碰角标（不把虚构邮件数写上去）；
+    /// 数量没变时不调系统 API。setBadgeCount 是 iOS 17+ API，
+    /// 最低 iOS 26，可直接用；没开通知授权时会抛错，静默跳过。
+    func refreshAppBadge() {
+        guard !demoMode else { return }
+        let count = cachedUnreadCount()
+        guard count != lastAppliedBadgeCount else { return }
+        Task {
+            do {
+                try await UNUserNotificationCenter.current().setBadgeCount(count)
+                lastAppliedBadgeCount = count
+            } catch {
+                // 授权没开（比如用户在设置里关了角标）：不记，
+                // 下次数量一变就再推，授权恢复后自动跟上。
+            }
+        }
+    }
+
+    /// 缓存里的未读数：未读、未完成、没稍后（与 MailWidgetProvider 同口径）。
+    private func cachedUnreadCount() -> Int {
+        let descriptor = FetchDescriptor<CachedMessage>(
+            predicate: #Predicate { !$0.isRead && !$0.isCompleted && $0.snoozedUntil == nil })
+        return (try? context.fetchCount(descriptor)) ?? 0
     }
 
     private func cachedMessages(accountId: UUID) -> [MailMessage] {
