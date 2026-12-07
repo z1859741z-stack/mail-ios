@@ -691,7 +691,18 @@ final class MailStore {
             return "请先填写收件人"
         }
         do {
-            try await SwiftMailSender.send(from: account, to: recipients, subject: subject, body: body)
+            let email = try await SwiftMailSender.send(from: account, to: recipients, subject: subject, body: body)
+            // TASK-028：SMTP 成功后，把同一封 APPEND 到服务器已发送文件夹。
+            // Gmail 跳过：SMTP 发信后服务器自动存一份到 [Gmail]/Sent Mail，再 APPEND
+            // 会重复（真机核实见任务汇报）。映射不到已发送文件夹时不 APPEND，
+            // 只留本地记录，不报错。APPEND 失败不影响发信结果，只轻提示一次，不重试。
+            if account.type != .gmail, let provider = realProviders[account.id] {
+                do {
+                    try await provider.appendToSent(email: email)
+                } catch {
+                    showFlagError("已发送同步到服务器失败，网页端已发送里暂时看不到这封")
+                }
+            }
         } catch {
             return Self.chineseError(error)
         }
