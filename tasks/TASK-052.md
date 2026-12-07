@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-052 写信：添加附件（从文件 App 选文件，随信发出）
 
