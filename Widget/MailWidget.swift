@@ -40,7 +40,7 @@ private struct MailWidgetView: View {
                 }
             }
         }
-        .containerBackground(.pageBackground, for: .widget)
+        .containerBackground(Color.pageBackground, for: .widget)
     }
 
     // MARK: - 空状态
@@ -49,13 +49,13 @@ private struct MailWidgetView: View {
         VStack(alignment: .leading, spacing: 4) {
             Image(systemName: "envelope")
                 .font(.title3)
-                .foregroundStyle(.weakText)
+                .foregroundStyle(Color.weakText)
             Text(title)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.primaryText)
+                .foregroundStyle(Color.primaryText)
             Text(subtitle)
                 .font(.system(size: 12))
-                .foregroundStyle(.secondaryText)
+                .foregroundStyle(Color.secondaryText)
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -70,10 +70,10 @@ private struct MailWidgetView: View {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text("\(entry.unreadCount)")
                     .font(.system(size: 28, weight: .bold))
-                    .foregroundStyle(.unreadBadge)
+                    .foregroundStyle(Color.unreadBadge)
                 Text("封未读")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.secondaryText)
+                    .foregroundStyle(Color.secondaryText)
             }
             if let first = entry.messages.first {
                 Divider()
@@ -81,11 +81,11 @@ private struct MailWidgetView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(first.senderName)
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.primaryText)
+                            .foregroundStyle(Color.primaryText)
                             .lineLimit(1)
                         Text(first.subject.isEmpty ? "（无主题）" : first.subject)
                             .font(.system(size: 14))
-                            .foregroundStyle(first.isRead ? .readTitle : .primaryText)
+                            .foregroundStyle(first.isRead ? Color.readTitle : Color.primaryText)
                             .fontWeight(first.isRead ? .regular : .semibold)
                             .lineLimit(2)
                     }
@@ -105,11 +105,11 @@ private struct MailWidgetView: View {
             HStack {
                 Text("\(entry.unreadCount) 封未读")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.primaryText)
+                    .foregroundStyle(Color.primaryText)
                 Spacer()
                 Text("邮箱")
                     .font(.system(size: 12))
-                    .foregroundStyle(.weakText)
+                    .foregroundStyle(Color.weakText)
             }
             ForEach(entry.messages) { message in
                 Link(destination: WidgetDeepLink.message(message.id).url) {
@@ -117,18 +117,18 @@ private struct MailWidgetView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(message.senderName)
                                 .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(.primaryText)
+                                .foregroundStyle(Color.primaryText)
                                 .lineLimit(1)
                             Text(message.subject.isEmpty ? "（无主题）" : message.subject)
                                 .font(.system(size: 14))
-                                .foregroundStyle(message.isRead ? .readTitle : .primaryText)
+                                .foregroundStyle(message.isRead ? Color.readTitle : Color.primaryText)
                                 .fontWeight(message.isRead ? .regular : .semibold)
                                 .lineLimit(1)
                         }
                         Spacer()
                         Text(Self.timeText(for: message.date))
                             .font(.system(size: 12))
-                            .foregroundStyle(.weakText)
+                            .foregroundStyle(Color.weakText)
                     }
                 }
             }
