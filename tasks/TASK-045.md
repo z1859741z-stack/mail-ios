@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-045 收件箱列表行显示正文摘要
 
