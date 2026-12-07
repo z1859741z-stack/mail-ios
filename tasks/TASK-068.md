@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-068 设置页按 v2 稿（Settings）
 
