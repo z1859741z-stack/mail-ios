@@ -1,4 +1,4 @@
-status: doing
+status: review
 
 # TASK-029 搜索：按账号筛选搜索结果
 
@@ -15,3 +15,19 @@ status: doing
 - 搜索本身仍是 TASK-011 的行为：只搜本地缓存、防抖、中文包含匹配。
 - CI 绿。
 - 不确定的地方写进汇报问 Hark，不要猜。
+
+## 汇报
+
+给 Hark：无。
+
+改了哪些文件：
+- Features/Inbox/InboxView.swift：顶栏账号胶囊菜单抽成 accountFilterMenu；搜索 Tab 复用同一份；searchResults 先按账号过滤再按关键词过滤。
+
+怎么验证的：
+- 复用同一份菜单、共用同一个 selectedAccountId：搜索里选 QQ，收件箱也跟着只显示 QQ；选「全部」两边恢复全量（实现定：共用状态，见任务文件第 1 点）。
+- 只筛本地缓存：searchResults 只在 store.messages 上过滤，不调任何 IMAP 接口，不触发拉取；空状态文案没动（「没有找到相关邮件」）。
+- 回归清单 R1–R10 对照：只改搜索过滤与菜单抽取，不碰图标、开屏、底栏、演示模式、问候、海鸥；账号胶囊本身仍是 TASK-014 的做法，无影响。
+- 编译已通过（https://github.com/z1859741z-stack/mail-ios/actions/runs/47731995204），真机未验证。
+
+未验证（须真机）：
+- 搜一个关键词，选 QQ 只出 QQ 的结果，选「全部」恢复全量；防抖、中文包含匹配仍是 TASK-011 的行为。
