@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-061 已发送详情页：显示附件个数
 
