@@ -10,7 +10,15 @@ struct MailAppApp: App {
         // 演示模式默认开（TASK-017，见 docs/design/SPEC.md「演示模式」）。
         // 后台刷新默认开（TASK-018）。
         UserDefaults.standard.register(defaults: ["demoMode": true, "backgroundRefreshEnabled": true])
-        let container = try! ModelContainer(for: StoredAccount.self, CachedMessage.self, SentMessage.self)
+        // TASK-027：小组件读同一份 demoMode（共享 UserDefaults），没值按开算。
+        AppGroup.defaults?.register(defaults: ["demoMode": true])
+        // TASK-027：邮件缓存进 App Group 共享库，主 App 与小组件共用。
+        // 注意：原来 App 本地库里的缓存不会自动搬过来，下次同步重建；
+        // 演示模式不用缓存，不受影响。
+        let configuration = ModelConfiguration(groupContainer: .identifier(AppGroup.id))
+        let container = try! ModelContainer(
+            for: StoredAccount.self, CachedMessage.self, SentMessage.self,
+            configurations: configuration)
         self.container = container
         let store = MailStore(container: container)
         _store = State(initialValue: store)
@@ -23,6 +31,18 @@ struct MailAppApp: App {
             RootView(store: store)
         }
         .modelContainer(container)
+        // 小组件 deep link（TASK-027）：点小组件进收件箱 / 一封邮件的详情。
+        // 与 Outlook OAuth 回调复用同一 scheme（见 WidgetLink.swift），
+        // MSAL 的 /auth 回调由 ASWebAuthenticationSession 接，不走这里。
+        .onOpenURL { url in
+            guard let link = WidgetDeepLink(url: url) else { return }
+            switch link {
+            case .inbox:
+                store.pendingOpenInbox = true
+            case .message(let id):
+                store.pendingDeepLinkMessageId = id
+            }
+        }
     }
 }
 

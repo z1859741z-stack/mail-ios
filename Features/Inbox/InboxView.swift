@@ -233,6 +233,12 @@ struct InboxView: View {
         // messages 变化时会再试一次。
         .onChange(of: store.pendingDeepLinkMessageId) { _, id in openDeepLink(id) }
         .onChange(of: store.messages) { _, _ in openDeepLink(store.pendingDeepLinkMessageId) }
+        // 小组件点空白处进收件箱（TASK-027）：切回 Tab，再清掉。
+        .onChange(of: store.pendingOpenInbox) { _, open in
+            guard open else { return }
+            selectedTab = .inbox
+            store.pendingOpenInbox = false
+        }
     }
 
     /// 点通知进详情（TASK-018）：邮件在列表里就切回收件箱 Tab 并打开详情；
