@@ -93,12 +93,23 @@ final class BackgroundRefreshManager: NSObject, UNUserNotificationCenterDelegate
 
     /// 没问过通知权限时问一次（只在开关开着时调）。
     /// 后台调用时 iOS 会把弹框推迟到 App 下次进前台。
+    /// TASK-032：授权要加上 `.badge`，否则 App 图标角标出不来。
+    /// 已经授权过的老用户（TASK-032 前只申请了 .alert/.sound，角标
+    /// 是关的）：再申请一次，只试一次；系统不弹框就说明得去
+    /// 「设置 → 通知 → 邮箱」里手动开角标（真机核实见 TASK-032 汇报）。
     private func requestNotificationAuthorizationIfNeeded() {
         Task { @MainActor in
             let center = UNUserNotificationCenter.current()
             let settings = await center.notificationSettings()
-            guard settings.authorizationStatus == .notDetermined else { return }
-            _ = try? await center.requestAuthorization(options: [.alert, .sound])
+            if settings.authorizationStatus == .notDetermined {
+                _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
+                return
+            }
+            guard settings.authorizationStatus == .authorized,
+                  settings.badgeSetting == .disabled,
+                  !UserDefaults.standard.bool(forKey: "badgeReAuthorizationAttempted") else { return }
+            UserDefaults.standard.set(true, forKey: "badgeReAuthorizationAttempted")
+            _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
         }
     }
 
@@ -150,6 +161,9 @@ final class BackgroundRefreshManager: NSObject, UNUserNotificationCenterDelegate
         guard !store.demoMode, !store.accounts.isEmpty else { return }
         let before = store.cachedMessageIds()
         await store.fetchInbox()
+        // TASK-032：同步完按缓存未读数更新角标（syncInbox 的 defer 里
+        // 已算过一次，这里再调是空操作，只为把后台刷新这条路写明）。
+        store.refreshAppBadge()
         let fresh = store.messages
             .filter { !$0.isRead && !before.contains($0.id) }
             .sorted { $0.date > $1.date }
