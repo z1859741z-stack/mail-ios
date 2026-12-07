@@ -25,6 +25,9 @@ struct InboxView: View {
     @State private var selectedAccountId: UUID?
     /// 分类筛选（TASK-010）：人 / 通知 / 推广 / 全部，默认全部。
     @State private var selectedCategory: MailCategory = .all
+    /// 仅看未读（TASK-030）：默认关；开着时收件箱列表只显示未读邮件，
+    /// 与账号筛选、分类筛选叠加生效。
+    @State private var showUnreadOnly = false
     @State private var selectedTab: MainTab = .inbox
     @State private var selectedMessage: MailMessage?
     @State private var showCompose = false
@@ -72,15 +75,22 @@ struct InboxView: View {
         return accountMessages.filter { $0.category(repliedAddresses: replied) == selectedCategory }
     }
 
+    /// 仅看未读再筛一层（TASK-030）：开着时只留未读；关着时不过滤。
+    /// 账号筛选（accountMessages）→ 分类筛选 → 仅看未读，三层叠加。
+    private var visibleMessages: [MailMessage] {
+        guard showUnreadOnly else { return categoryMessages }
+        return categoryMessages.filter { !$0.isRead }
+    }
+
     /// 来信：真人发的（非订阅）。稍后和已完成的邮件不在收件箱里（SPEC：
     /// 收件箱是「未完成、未稍后」的邮件），到点后才回来。
     private var personalMessages: [MailMessage] {
-        categoryMessages.filter { !$0.isSubscription && $0.snoozedUntil == nil && !$0.isCompleted }
+        visibleMessages.filter { !$0.isSubscription && $0.snoozedUntil == nil && !$0.isCompleted }
     }
 
     /// 订阅：通知/营销/Newsletter。稍后和已完成的同样不在收件箱里。
     private var subscriptionMessages: [MailMessage] {
-        categoryMessages.filter { $0.isSubscription && $0.snoozedUntil == nil && !$0.isCompleted }
+        visibleMessages.filter { $0.isSubscription && $0.snoozedUntil == nil && !$0.isCompleted }
     }
 
     private var unreadCount: Int {
@@ -301,6 +311,13 @@ struct InboxView: View {
                     icon: "tray", title: "收件箱是空的",
                     subtitle: "新邮件到了会显示在这里"
                 )
+            } else if showUnreadOnly,
+                      personalMessages.isEmpty && subscriptionMessages.isEmpty {
+                // 仅看未读开着但没有未读（TASK-030）：中文空状态。
+                EmptyStateView(
+                    icon: "tray", title: "没有未读邮件",
+                    subtitle: "关掉「仅看未读」就能看到全部邮件"
+                )
             } else if selectedCategory != .all,
                       personalMessages.isEmpty && subscriptionMessages.isEmpty {
                 // 选了分类但该分类下没邮件（TASK-010）：中文空状态。
@@ -331,6 +348,10 @@ struct InboxView: View {
                 topBar
                 greeting
                 categoryPicker
+                // 仅看未读（TASK-030）：分类切换下面，默认关；与账号筛选、
+                // 分类筛选叠加生效，只影响收件箱列表显示。
+                Toggle("仅看未读", isOn: $showUnreadOnly)
+                    .padding(.horizontal, 16)
             }
             // 顶栏 + 问候区入场（TASK-019）：开屏退场后 0.06 秒淡入上移。
             .entranceAppear(appeared: entranceAppeared, delay: 0.06)
