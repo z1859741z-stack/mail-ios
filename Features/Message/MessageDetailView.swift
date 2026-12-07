@@ -55,6 +55,9 @@ struct MessageDetailView: View {
     /// 超大附件先弹确认（pendingLargeAttachment）。
     @State private var downloadingAttachmentIds: Set<String> = []
     @State private var downloadTasks: [String: Task<Void, Never>] = [:]
+    /// 附件下载进度（TASK-041）：附件 id → 已下 / 总大小（0…1）；
+    /// 总大小未知时没有这一项，行上退回转圈。
+    @State private var downloadFractions: [String: Double] = [:]
     @State private var pendingLargeAttachment: MailAttachment?
     /// 超大附件先确认再下：阈值由 Hark 定（见 TASK-033 汇报），先按 10 MB 做。
     private static let largeAttachmentConfirmBytes = 10 * 1024 * 1024
@@ -374,11 +377,23 @@ struct MessageDetailView: View {
                         .foregroundStyle(Color.weakText)
                     ForEach(detail.attachments) { attachment in
                         if downloadingAttachmentIds.contains(attachment.id) {
-                            // 正在下：进度条 + 取消，不再是可点的行。
+                            // 正在下：真实进度（有总数时）+ 取消，不再是可点的行。
+                            // TASK-041：总数已知显示百分比 + 确定进度条；
+                            // 总数未知（BODYSTRUCTURE 没报大小）退回转圈。
                             HStack(spacing: 12) {
-                                attachmentRowContent(attachment, statusText: "正在下载…")
+                                attachmentRowContent(attachment, statusText: downloadStatusText(for: attachment))
                                 Spacer()
-                                ProgressView()
+                                if let fraction = downloadFractions[attachment.id] {
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        ProgressView(value: fraction)
+                                            .frame(width: 72)
+                                        Text("\(Int((fraction * 100).rounded()))%")
+                                            .font(ThemeFont.dateText)
+                                            .foregroundStyle(Color.weakText)
+                                    }
+                                } else {
+                                    ProgressView()
+                                }
                                 Button("取消") { cancelDownload(attachment) }
                                     .font(.subheadline)
                                     .foregroundStyle(Color.primaryText)
@@ -405,9 +420,18 @@ struct MessageDetailView: View {
         }
     }
 
+    /// 下载中的附件行状态文案（TASK-041）：有总数时带真实百分比，
+    /// 没总数时只写「正在下载…」。抽成函数，不在 ForEach 的 ViewBuilder
+    /// 里写 if 赋值（编译器推断会失败）。
+    private func downloadStatusText(for attachment: MailAttachment) -> String {
+        if let fraction = downloadFractions[attachment.id] {
+            return "正在下载… \(Int((fraction * 100).rounded()))%"
+        }
+        return "正在下载…"
+    }
+
     /// 附件行共用的图标 + 文件名 + 大小/状态（TASK-033：下载中和平时共用）。
-    private func attachmentRowContent(_ attachment: MailAttachment, statusText: String?) -> some View {
-        HStack(spacing: 12) {
+    private func attachmentRowContent(_ attachment: MailAttachment, statusText: String?) -> some View {        HStack(spacing: 12) {
             Image(systemName: "doc")
                 .foregroundStyle(Color.secondaryText)
             VStack(alignment: .leading, spacing: 2) {
@@ -569,8 +593,8 @@ struct MessageDetailView: View {
     }
 
     /// 附件点一下（TASK-033）：已有数据直接打开；没有就现下；
-    /// 超过阈值先弹确认。SwiftMail 的 fetchPart 不给字节进度，
-    /// 下载中只显示转圈 + 取消（见汇报）。
+    /// 超过阈值先弹确认。TASK-041 起下载中显示真实百分比
+    ///（分块取，每块调一次进度回调）。
     private func tapAttachment(_ attachment: MailAttachment) {
         if attachment.data != nil {
             openAttachment(attachment)
@@ -585,11 +609,19 @@ struct MessageDetailView: View {
 
     /// 现下一个附件：只下这一个 part（BODY.PEEK，不标已读），
     /// 下完写临时文件给 Quick Look，数据不留内存。
+    /// TASK-041：分块取，每取完一块更新一次行上的真实百分比；
+    /// 总数未知时不更新，行上保持转圈。
     private func startDownload(_ attachment: MailAttachment) {
         guard downloadingAttachmentIds.insert(attachment.id).inserted else { return }
         let task = Task {
             do {
-                let data = try await store.fetchAttachmentData(message: message, attachment: attachment)
+                let data = try await store.fetchAttachmentData(
+                    message: message, attachment: attachment
+                ) { downloaded, total in
+                    if let total, total > 0 {
+                        downloadFractions[attachment.id] = min(1, Double(downloaded) / Double(total))
+                    }
+                }
                 try Task.checkCancellation()
                 await MainActor.run { openAttachmentData(data, filename: attachment.filename) }
             } catch is CancellationError {
@@ -600,17 +632,19 @@ struct MessageDetailView: View {
             await MainActor.run {
                 downloadingAttachmentIds.remove(attachment.id)
                 downloadTasks.removeValue(forKey: attachment.id)
+                downloadFractions.removeValue(forKey: attachment.id)
             }
         }
         downloadTasks[attachment.id] = task
     }
 
-    /// 取消下载：Task 取消后静默回 idle；底层 FETCH 可能跑完才释放连接
-    ///（SwiftMail 只在检查点响应取消，见 TASK-033 汇报）。
+    /// 取消下载：Task 取消后静默回 idle；TASK-041 起分块取，
+    /// 取消在块之间检查，不再取下一块，已下的块直接丢掉。
     private func cancelDownload(_ attachment: MailAttachment) {
         downloadTasks[attachment.id]?.cancel()
         downloadTasks.removeValue(forKey: attachment.id)
         downloadingAttachmentIds.remove(attachment.id)
+        downloadFractions.removeValue(forKey: attachment.id)
     }
 
     /// 附件点开：数据写临时文件，Quick Look 打开。
