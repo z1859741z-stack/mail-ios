@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-035 图片缓存：磁盘缓存 + 降采样 + 内存警告清理
 
