@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-058 已发送列表：带附件的邮件显示回形针标记
 
@@ -31,7 +31,7 @@ status: review
 
 怎么验证的：
 - 编译已通过（附运行链接），真机未验证。
-- 编译运行：https://github.com/z1859741z-stack/mail-ios/actions/runs/47806694544/job/146586326813（build pass，6m54s）
+- 编译运行：https://github.com/z1859741z-stack/mail-ios/actions/runs/47808474081/job/146592437423（build pass，7m47s）
 - 已实测：无（本机 Linux，无 Xcode；Swift 代码本地无法编译，编译验证只以 PR 的 GitHub Actions 结果为准）。
 - 未验证（须真机）：带附件发出去的信，已发送列表行上有回形针 + 个数；不带附件的没有；老的已发送记录正常显示、不丢、不崩（尤其老数据升级后 `attachmentCount` 是不是 0、不闪退，须真机装新版验证）。
 
