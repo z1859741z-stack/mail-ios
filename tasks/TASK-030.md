@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-030 收件箱：仅看未读开关
 
