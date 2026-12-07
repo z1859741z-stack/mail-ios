@@ -82,11 +82,10 @@ targets:
       - path: Core/Models/Account.swift
       - path: Core/UI/Theme.swift
       - path: Core/Mail/WidgetLink.swift
+    # 注意：小组件的 info 必须给真实 Info.plist 文件路径（XcodeGen 2.45+
+    # 要求 info 有 path，否则解析直接失败），NSExtension 写在文件里。
     info:
-      properties:
-        CFBundleDisplayName: 邮箱小组件
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+      path: Widget/Info.plist
     entitlements:
       path: Widget/MailWidget.entitlements
     settings:
