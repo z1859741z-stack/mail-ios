@@ -41,6 +41,11 @@ extension Color {
     /// 已读标题：浅 #4B4E53 / 深 #C2C5C9。
     static let readTitle = dynamic(light: rgb(75, 78, 83), dark: rgb(194, 197, 201))
 
+    /// 搜索高亮（TASK-050）：搜索结果里命中词的强调色；系统强调蓝，
+    /// 深浅自适应，只改颜色 + 半粗，不用底色，不跳。
+    /// Hark 想换品牌蓝时只改这一处。
+    static let searchHighlight = Color.accentColor
+
     // MARK: - 状态色
 
     /// 星标金：浅 #D9A441 / 深 #E0B55C。
