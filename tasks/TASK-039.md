@@ -1,4 +1,4 @@
-status: todo
+status: doing
 
 # TASK-039 订阅判定补齐：List-Id / Precedence: bulk / noreply 发件人
 
