@@ -724,6 +724,38 @@ struct InboxView: View {
                 .matchedTransitionSource(id: message.id, in: zoomNamespace)
         }
         .buttonStyle(PressFadeButtonStyle())
+        // 长按菜单（TASK-055）：复制地址、标已读/未读、星标、稍后、删除，
+        // 全部复用现有方法；不挡左滑/右滑，不破坏点按缩放和入场动画、底栏收起。
+        // 只在收件箱主列表行；稍后/星标/已处理 Tab 的行见 TASK-059。
+        .contextMenu {
+            Button {
+                copySenderAddress(message)
+            } label: {
+                Label("复制发件人地址", systemImage: "doc.on.doc")
+            }
+            Button {
+                toggleRead(message)
+            } label: {
+                Label(message.isRead ? "标为未读" : "标为已读",
+                      systemImage: message.isRead ? "envelope" : "envelope.open")
+            }
+            Button {
+                toggleStar(message)
+            } label: {
+                Label(message.isStarred ? "取消星标" : "星标",
+                      systemImage: message.isStarred ? "star.slash" : "star")
+            }
+            Button {
+                showDeferOptions(for: message, haptic: .medium)
+            } label: {
+                Label("稍后", systemImage: "clock")
+            }
+            Button(role: .destructive) {
+                deleteMessage(message)
+            } label: {
+                Label("删除", systemImage: "trash")
+            }
+        }
         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
@@ -766,11 +798,21 @@ struct InboxView: View {
     }
 
     private func rowContent(_ message: MailMessage, highlight: String? = nil) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+        // 发件人名：为空时用地址兜底（同一行内，不另加地址行，TASK-055）。
+        let senderDisplayName = message.senderName.isEmpty
+            ? message.senderAddress : message.senderName
+        return HStack(alignment: .top, spacing: 12) {
             SenderAvatarView(email: message.senderAddress, name: message.senderName, size: 44)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
-                    Self.highlighted(message.senderName, query: highlight)
+                    // 未读小圆点（TASK-055）：只在未读时显示；SPEC 未读色
+                    // #E2554F，Theme 令牌 unreadBadge，深浅色都看得见。
+                    if !message.isRead {
+                        Circle()
+                            .fill(Color.unreadBadge)
+                            .frame(width: 8, height: 8)
+                    }
+                    Self.highlighted(senderDisplayName, query: highlight)
                         .font(.headline)
                         .fontWeight(message.isRead ? .regular : .semibold)
                         .lineLimit(1)
@@ -869,8 +911,9 @@ struct InboxView: View {
     }
 
     /// 稍后：打开时间选择（TASK-025），选完才写缓存。
-    private func showDeferOptions(for message: MailMessage) {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    /// 触觉默认轻（左滑）；长按菜单里传 .medium（TASK-055）。
+    private func showDeferOptions(for message: MailMessage, haptic: UIImpactFeedbackGenerator.FeedbackStyle = .light) {
+        UIImpactFeedbackGenerator(style: haptic).impactOccurred()
         pendingDeferMessage = message
         showDeferSheet = true
     }
@@ -889,6 +932,19 @@ struct InboxView: View {
     private func toggleStar(_ message: MailMessage) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         store.toggleStar(message)
+    }
+
+    /// 复制发件人地址（TASK-055）：轻触觉；演示模式的地址本身就是
+    /// 虚构地址（example.com），直接复制即可。
+    private func copySenderAddress(_ message: MailMessage) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        UIPasteboard.general.string = message.senderAddress
+    }
+
+    /// 已读/未读切换（TASK-055）：轻触觉；复用 store.markRead/markUnread。
+    private func toggleRead(_ message: MailMessage) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        if message.isRead { store.markUnread(message) } else { store.markRead(message) }
     }
 
     /// 删除（TASK-014）：本地先移出 + toast 撤销 5 秒，超时后才提交服务器。

@@ -1,4 +1,4 @@
-status: todo
+status: review
 
 # TASK-055 列表行：长按菜单 + 未读小圆点（第 6 版最前）
 
@@ -18,3 +18,24 @@ status: todo
 ## 验收
 - 对照 docs/REGRESSIONS.md 无回归。
 - 真机未验证写明。
+
+## 汇报
+
+给 Hark：无（颜色与范围两处实现取舍写在下面）
+
+改了哪些文件：
+- Features/Inbox/InboxView.swift：收件箱主列表行（messageRow）加系统 `.contextMenu` 长按菜单：复制发件人地址、标为未读/已读、星标/取消星标、稍后（打开现有 SnoozeSheet）、删除（走现有 deleteMessage，保留 5 秒撤销 toast）；全部复用 MailStore / InboxView 现有方法，不新增状态分支。行内加未读小圆点（只在未读时显示，直径 8，放在发件人名前面）；发件人名为空时用地址兜底（同一行内，不另加地址行）。触觉分档：复制/已读切换/星标轻，稍后/删除中（showDeferOptions 加了 haptic 参数，默认轻，左滑不受影响）。没改日期格式、没加地址行、没重写整行。
+- tasks/TASK-059.md：起草的下一个任务（长按菜单扩展到稍后 / 星标 / 已处理 Tab，status: todo）。
+
+实现取舍：
+- 小圆点颜色：SPEC 设计令牌里「未读角标」就是 #E2554F（浅深同值），Theme.swift 已有 `unreadBadge` 令牌（与删除红同值、语义分开），所以直接用 `Color.unreadBadge`，不用强调色；浅色底 #E7EAF0 / 深色底 #0E1013 上都看得见。
+- 长按菜单只做了收件箱主列表行（messageRow）。稍后 / 星标 / 已处理 Tab 的行（simpleRow）还没加，见 TASK-059；搜索 Tab 的服务器补查结果只给只读项（TASK-048 的原因：删了会真删服务器邮件）。
+- 演示模式：复制的地址是演示数据里的虚构地址（example.com），不用特殊处理。
+
+对照 docs/REGRESSIONS.md 自查：没动开屏、底栏、图标、最低版本、演示模式、问候语、顶栏、126/yeah.net 分流、uid 路径；点按仍是透明度 0.6（PressFadeButtonStyle 没动），入场动画和左滑/右滑三键没动。
+
+怎么验证的：
+- 编译已通过（附运行链接），真机未验证。
+- 编译运行：https://github.com/z1859741z-stack/mail-ios/actions/runs/47797348743/job/146554339648（build pass，7m36s）
+- 已实测：无（本机 Linux，无 Xcode；Swift 代码本地无法编译，编译验证只以 PR 的 GitHub Actions 结果为准）。
+- 未验证（须真机）：长按出菜单，五项操作都对；长按不挡左滑/右滑，点按缩放（透明度 0.6）和入场动画、底栏收起都正常；未读行有小圆点、已读行没有，深浅色都看得见；发件人名空时显示地址；复制/已读切换/星标轻触觉、稍后/删除中触觉；演示模式复制的是虚构地址。
