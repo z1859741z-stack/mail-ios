@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import SwiftMail
 import SwiftUI
 import UserNotifications
 import WidgetKit
@@ -704,10 +705,11 @@ final class MailStore {
 
     // MARK: - 发信
 
-    /// 发一封邮件。返回 nil 表示成功，否则是中文错误。
+    /// 发一封邮件，可带附件。返回 nil 表示成功，否则是中文错误。
     /// 成功后在本地记一条已发送（服务器已发送箱同步以后再说）。
     /// 演示模式下不发：不发起任何 SMTP 请求。
-    func sendMail(from account: Account, toText: String, subject: String, body: String) async -> String? {
+    /// 附件数据只过内存：不进 SwiftData（SentMessage 不记附件）、不进日志。
+    func sendMail(from account: Account, toText: String, subject: String, body: String, attachments: [Attachment] = []) async -> String? {
         if demoMode {
             return "演示模式已开启，关闭演示模式后才能发送邮件"
         }
@@ -719,7 +721,7 @@ final class MailStore {
             return "请先填写收件人"
         }
         do {
-            let email = try await SwiftMailSender.send(from: account, to: recipients, subject: subject, body: body)
+            let email = try await SwiftMailSender.send(from: account, to: recipients, subject: subject, body: body, attachments: attachments)
             // TASK-028：SMTP 成功后，把同一封 APPEND 到服务器已发送文件夹。
             // Gmail 跳过：SMTP 发信后服务器自动存一份到 [Gmail]/Sent Mail，再 APPEND
             // 会重复（真机核实见任务汇报）。映射不到已发送文件夹时不 APPEND，

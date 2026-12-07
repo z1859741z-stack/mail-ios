@@ -28,11 +28,13 @@ enum SwiftMailSender {
         }
     }
 
-    /// 发一封纯文本邮件。收件人可以多个（逗号分隔后传进来）。
+    /// 发一封纯文本邮件，可带附件。收件人可以多个（逗号分隔后传进来）。
+    /// 附件用 SwiftMail 现成的 `Email.attachments` / `Attachment` 拼 MIME，
+    /// 不另加发信库、不自己造 MIME 编码。
     /// 返回组装好的 Email：调用方复用它做服务器已发送同步（TASK-028），别另起一套。
     /// 发之前先定好 Message-ID（发件域名 + UUID），SMTP 和 APPEND 共用同一个，
     /// 这样已发送里的那封就是发出去的那封（SwiftMail 的 Email.messageID 就是为这设计的）。
-    static func send(from account: Account, to recipients: [String], subject: String, body: String) async throws -> Email {
+    static func send(from account: Account, to recipients: [String], subject: String, body: String, attachments: [Attachment] = []) async throws -> Email {
         guard let settings = smtpSettings(for: account.type, emailAddress: account.emailAddress) else {
             throw SendError.unsupportedAccountType
         }
@@ -44,7 +46,8 @@ enum SwiftMailSender {
             sender: EmailAddress(name: nil, address: account.emailAddress),
             recipients: recipients.map { EmailAddress(name: nil, address: $0) },
             subject: subject,
-            textBody: body
+            textBody: body,
+            attachments: attachments.isEmpty ? nil : attachments
         )
         let domain = account.emailAddress.split(separator: "@").last.map(String.init) ?? "mailapp.local"
         email.messageID = MessageID.generate(domain: domain)
