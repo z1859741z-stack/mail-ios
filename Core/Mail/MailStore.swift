@@ -203,15 +203,24 @@ final class MailStore {
     /// （TASK-022），失败回滚本地 + 轻提示。演示/示例邮件不同步
     /// （没有 imapUID 或没有真实 provider，自然跳过）。
     /// 已是已读时不重复同步：详情页每次打开都会调这里（TASK-022 第 4 条）。
+    /// TASK-048：服务器补查到的邮件还没进 messages，先在补查列表里找；
+    /// 找到就只改内存里的已读标记（不写缓存、不算角标），再走同一条
+    /// \Seen 同步路；两个列表都没有就不管。
     func markRead(_ message: MailMessage) {
-        guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
-        guard !messages[index].isRead else { return }
-        messages[index].isRead = true
-        if let row = fetchCachedMessage(id: message.id) {
-            row.isRead = true
-            try? context.save()
+        if let index = messages.firstIndex(where: { $0.id == message.id }) {
+            guard !messages[index].isRead else { return }
+            messages[index].isRead = true
+            if let row = fetchCachedMessage(id: message.id) {
+                row.isRead = true
+                try? context.save()
+            }
+            refreshAppBadge()
+        } else if let index = serverSearchMessages.firstIndex(where: { $0.id == message.id }) {
+            guard !serverSearchMessages[index].isRead else { return }
+            serverSearchMessages[index].isRead = true
+        } else {
+            return
         }
-        refreshAppBadge()
         guard let uid = message.imapUID,
               let provider = realProviders[message.accountId],
               !demoMode else { return }
@@ -466,7 +475,11 @@ final class MailStore {
     /// 5 秒内可撤销；超时后真实邮件才 IMAP 移到服务器已删除文件夹，
     /// 演示/示例邮件只删本地（没有服务器）。
     /// 5 秒内又删另一封：上一封不等满 5 秒，立即提交。
+    /// TASK-048：服务器补查到的邮件还没进本地列表，详情页的删除
+    /// 不能走这里——否则会真的删服务器上的邮件、撤销又把它塞进
+    /// 收件箱列表；等它同步进本地列表后再删。
     func deleteMessage(_ message: MailMessage) {
+        guard messages.contains(where: { $0.id == message.id }) else { return }
         deletionTask?.cancel()
         deletionTask = nil
         if let pending = pendingDeletion {
@@ -961,7 +974,10 @@ final class MailStore {
     /// 演示模式：虚构正文本来就在内存里，不连网。
     /// 真实账号取失败时退到纯文本（缓存/列表里的正文），详情页照常显示。
     func fetchMessageDetail(id: UUID) async -> MessageDetail {
-        guard let message = messages.first(where: { $0.id == id }) else {
+        // TASK-048：服务器补查到的邮件还没进 messages，也按 imapUID
+        // 走 uid 路径取（TASK-044 的 resolveInfo 会向服务器补取信头）。
+        guard let message = messages.first(where: { $0.id == id })
+            ?? serverSearchMessages.first(where: { $0.id == id }) else {
             return .plainOnly("")
         }
         if demoMode {
@@ -1007,7 +1023,10 @@ final class MailStore {
     /// 先走网络取，失败再读缓存，最后才用列表里已有的正文（Mock 才有）。
     /// 演示模式：虚构正文本来就在内存里，不连网、不读缓存。
     func fetchBody(id: UUID, fallback: String) async -> String {
-        guard let message = messages.first(where: { $0.id == id }) else {
+        // TASK-048：服务器补查到的邮件还没进 messages，也按 imapUID
+        // 走 uid 路径取（TASK-044 的 resolveInfo 会向服务器补取信头）。
+        guard let message = messages.first(where: { $0.id == id })
+            ?? serverSearchMessages.first(where: { $0.id == id }) else {
             return fallback
         }
         if demoMode {
@@ -1038,6 +1057,36 @@ final class MailStore {
         }
         if !message.body.isEmpty { return message.body }
         return fallback
+    }
+
+    // MARK: - 搜索补查（TASK-048）
+
+    /// 服务器补查到的邮件：只放内存，不进 SwiftData 缓存、不进
+    /// messages（不污染收件箱列表）。详情/正文按 imapUID 走
+    /// TASK-044 的 uid 路径取；搜索词一变调用方就清掉。
+    var serverSearchMessages: [MailMessage] = []
+
+    /// 服务器补查（TASK-048）：本地结果少时向服务器 SEARCH。
+    /// 多账号并行；选了账号只查该账号；同步关掉的账号不查
+    ///（与拉取同款口径）。演示模式 / 没真实账号时不发起任何
+    /// 网络请求。单个账号失败静默跳过（只显示本地结果），不抛错。
+    func searchServer(query: String, accountId: UUID?) async -> [MailMessage] {
+        guard !demoMode, !accounts.isEmpty else { return [] }
+        var all: [MailMessage] = []
+        await withTaskGroup(of: [MailMessage].self) { group in
+            for account in accounts {
+                guard account.syncEnabled else { continue }
+                if let selected = accountId, account.id != selected { continue }
+                guard let provider = realProviders[account.id] else { continue }
+                group.addTask {
+                    (try? await provider.searchServer(query: query)) ?? []
+                }
+            }
+            for await list in group {
+                all.append(contentsOf: list)
+            }
+        }
+        return all.sorted { $0.date > $1.date }
     }
 
     // MARK: - 缓存
