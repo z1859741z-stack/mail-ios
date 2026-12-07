@@ -23,6 +23,12 @@ targets:
     dependencies:
       - package: SwiftMail
         product: SwiftMail
+      # 小组件（TASK-027）：主 App 依赖它后，XcodeGen 会自动把它嵌进
+      # “Embed App Extensions”，随主 App 一起编进包里。
+      - target: MailWidget
+    # App Group（TASK-027）：与小组件共用，读 SwiftData 缓存的邮件头。
+    entitlements:
+      path: App/MailApp.entitlements
     # OAuth 回调 scheme（msauth.com.z1859741z.mailapp://auth）：
     # XcodeGen 按这里生成 App/Info.plist 并设 INFOPLIST_FILE。
     # 注意：有真实 Info.plist 后不能再留 GENERATE_INFOPLIST_FILE: YES，
@@ -59,3 +65,31 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+  # v3 小组件（TASK-027）：WidgetKit + SwiftUI，系统框架，不加依赖。
+  # 只读不写：显示未读数和最近几封邮件，点开进 App。
+  MailWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: 26.0
+    sources:
+      - path: Widget
+      # 与主 App 共用：数据模型、设计令牌、App Group / deep link 常量。
+      # 这些文件只引 Foundation / SwiftData / SwiftUI，不碰凭据和网络。
+      - path: Core/Models/CachedMessage.swift
+      - path: Core/Models/MailMessage.swift
+      - path: Core/Models/StoredAccount.swift
+      - path: Core/Models/SentMessage.swift
+      - path: Core/Models/Account.swift
+      - path: Core/UI/Theme.swift
+      - path: Core/Mail/WidgetLink.swift
+    # 注意：小组件的 info 必须给真实 Info.plist 文件路径（XcodeGen 2.45+
+    # 要求 info 有 path，否则解析直接失败），NSExtension 写在文件里。
+    info:
+      path: Widget/Info.plist
+    entitlements:
+      path: Widget/MailWidget.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.z1859741z.mailapp.MailWidget
+        SWIFT_VERSION: 6.0
+        CODE_SIGNING_ALLOWED: NO

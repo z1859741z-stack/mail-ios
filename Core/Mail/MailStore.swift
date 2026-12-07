@@ -1,6 +1,7 @@
 import Foundation
 import SwiftData
 import SwiftUI
+import WidgetKit
 
 /// App 级状态：真实账号（SwiftData 存元数据）+ 各家 IMAP 拉取 +
 /// SwiftData 缓存。没加真实账号时，收件箱用 MockMailProvider 顶着。
@@ -32,6 +33,9 @@ final class MailStore {
     /// 点通知进详情（TASK-018）：通知代理把邮件 id 写这里，
     /// InboxView 看到后打开对应详情，再清掉。
     var pendingDeepLinkMessageId: UUID?
+    /// 小组件点空白处进收件箱（TASK-027）：MailAppApp 的 onOpenURL 写这里，
+    /// InboxView 看到后切回收件箱 Tab，再清掉。
+    var pendingOpenInbox = false
     /// 已发送的本地记录，按时间倒序。
     var sentMessages: [SentMessage] = []
     /// 待删除：本地已移出、5 秒撤销窗口内还没提交到服务器的邮件（TASK-014）。
@@ -718,6 +722,8 @@ final class MailStore {
         syncRetryTask = nil
         syncRetryCount = 0
         await syncInbox()
+        // TASK-027：同步完刷新小组件 timeline（系统按策略刷新，不轮询）。
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     /// 回前台刷新（TASK-016）：正在同步、或 60 秒内刚同步过就跳过，

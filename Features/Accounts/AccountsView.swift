@@ -80,6 +80,8 @@ struct AccountsView: View {
                         .foregroundStyle(.secondary)
                 }
                 .onChange(of: demoMode) {
+                    // TASK-027：同步写一份到 App Group，小组件读它判断演示模式。
+                    AppGroup.defaults?.set(demoMode, forKey: "demoMode")
                     Task { await store.fetchInbox() }
                 }
 
