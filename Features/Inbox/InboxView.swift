@@ -724,37 +724,9 @@ struct InboxView: View {
                 .matchedTransitionSource(id: message.id, in: zoomNamespace)
         }
         .buttonStyle(PressFadeButtonStyle())
-        // 长按菜单（TASK-055）：复制地址、标已读/未读、星标、稍后、删除，
-        // 全部复用现有方法；不挡左滑/右滑，不破坏点按缩放和入场动画、底栏收起。
-        // 只在收件箱主列表行；稍后/星标/已处理 Tab 的行见 TASK-059。
+        // 长按菜单（TASK-055，TASK-059 抽成共用）：见 rowContextMenu。
         .contextMenu {
-            Button {
-                copySenderAddress(message)
-            } label: {
-                Label("复制发件人地址", systemImage: "doc.on.doc")
-            }
-            Button {
-                toggleRead(message)
-            } label: {
-                Label(message.isRead ? "标为未读" : "标为已读",
-                      systemImage: message.isRead ? "envelope" : "envelope.open")
-            }
-            Button {
-                toggleStar(message)
-            } label: {
-                Label(message.isStarred ? "取消星标" : "星标",
-                      systemImage: message.isStarred ? "star.slash" : "star")
-            }
-            Button {
-                showDeferOptions(for: message, haptic: .medium)
-            } label: {
-                Label("稍后", systemImage: "clock")
-            }
-            Button(role: .destructive) {
-                deleteMessage(message)
-            } label: {
-                Label("删除", systemImage: "trash")
-            }
+            rowContextMenu(for: message, swipeStyle: .inbox)
         }
         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
         .listRowSeparator(.hidden)
@@ -795,6 +767,60 @@ struct InboxView: View {
         .transition(.move(edge: .top).combined(with: .opacity))
         // 入场动画（TASK-019）：开屏退场后按行号错开 0.03 秒，最多排到第 12 行。
         .rowEntrance(appeared: entranceAppeared, index: index)
+    }
+
+    /// 长按菜单（TASK-055 写在 messageRow 里，TASK-059 抽成共用）：
+    /// 收件箱主列表行和稍后/星标/已处理 Tab 的行同一套，全部复用现有
+    /// 方法；不挡左滑/右滑，不破坏点按缩放和入场动画、底栏收起。
+    /// 搜索补查结果（.search）只给只读项：复制地址，未读的再给「标为已读」
+    /// （markRead 认 serverSearchMessages；markUnread 不认，已读的就不给
+    /// 切换，点了也没用）。已处理 Tab 的行不给「稍后」：store.deferMessage
+    /// 不清 isCompleted，deferredMessages 的筛选也不排除已完成，给了会让
+    /// 同一封同时出现在「稍后」和「已处理」两个 Tab，到点回来也还是已完成；
+    /// 要给就得改 store（稍后时清完成标记），等 Hark 定。
+    /// 触觉沿用 TASK-055 的分档（复制/已读切换/星标轻，稍后/删除中），
+    /// 都在各 helper 里，不在这里另写。
+    @ViewBuilder
+    private func rowContextMenu(for message: MailMessage, swipeStyle: RowSwipe) -> some View {
+        Button {
+            copySenderAddress(message)
+        } label: {
+            Label("复制发件人地址", systemImage: "doc.on.doc")
+        }
+        if swipeStyle == .search {
+            if !message.isRead {
+                Button {
+                    toggleRead(message)
+                } label: {
+                    Label("标为已读", systemImage: "envelope.open")
+                }
+            }
+        } else {
+            Button {
+                toggleRead(message)
+            } label: {
+                Label(message.isRead ? "标为未读" : "标为已读",
+                      systemImage: message.isRead ? "envelope" : "envelope.open")
+            }
+            Button {
+                toggleStar(message)
+            } label: {
+                Label(message.isStarred ? "取消星标" : "星标",
+                      systemImage: message.isStarred ? "star.slash" : "star")
+            }
+            if swipeStyle != .done {
+                Button {
+                    showDeferOptions(for: message, haptic: .medium)
+                } label: {
+                    Label("稍后", systemImage: "clock")
+                }
+            }
+            Button(role: .destructive) {
+                deleteMessage(message)
+            } label: {
+                Label("删除", systemImage: "trash")
+            }
+        }
     }
 
     private func rowContent(_ message: MailMessage, highlight: String? = nil) -> some View {
@@ -1099,6 +1125,10 @@ struct InboxView: View {
             }
         }
         .buttonStyle(PressFadeButtonStyle())
+        // 长按菜单（TASK-059）：和收件箱主列表行同一套，见 rowContextMenu。
+        .contextMenu {
+            rowContextMenu(for: message, swipeStyle: swipeStyle)
+        }
         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
