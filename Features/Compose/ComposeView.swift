@@ -1,4 +1,6 @@
+import SwiftMail
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// 写信：选发件账号，填收件人（联系人联想、胶囊 token）、主题、正文，发送按钮
 /// 真的经 SMTP 发出去。发完在本地记一条已发送，服务器已发送箱同步以后再说。
@@ -31,6 +33,14 @@ struct ComposeView: View {
     @State private var planeLifted = false
     @State private var draftLoaded = false
     @State private var saveDraftTask: Task<Void, Never>?
+    /// 已选附件（TASK-052）：只放内存，不进草稿、不进 SwiftData。
+    @State private var attachments: [ComposeAttachment] = []
+    @State private var isShowingFileImporter = false
+    /// 超限文件名（TASK-052）：超 10 MB 的文件不静默丢掉，弹提示告诉用户。
+    @State private var oversizeMessage: String?
+
+    /// 单个附件上限（TASK-052）：10 MB，和收附件的确认阈值（TASK-033）同数。
+    private static let maxAttachmentBytes = 10 * 1024 * 1024
 
     /// 草稿存 UserDefaults 的 key（TASK-012）：只存收件人/主题/正文/
     /// 发件账号，不存凭据。
@@ -82,6 +92,18 @@ struct ComposeView: View {
 
     private var hasContent: Bool {
         !recipients.isEmpty || !toInput.isEmpty || !subject.isEmpty || !bodyText.isEmpty
+            || !attachments.isEmpty
+    }
+
+    /// 附件大小中文显示（TASK-052）：10.2 MB / 800 KB / 12 B。
+    private static func formattedSize(_ bytes: Int) -> String {
+        if bytes >= 1024 * 1024 {
+            return String(format: "%.1f MB", Double(bytes) / 1024 / 1024)
+        }
+        if bytes >= 1024 {
+            return String(format: "%.0f KB", Double(bytes) / 1024)
+        }
+        return "\(bytes) B"
     }
 
     var body: some View {
@@ -163,6 +185,42 @@ struct ComposeView: View {
                             .frame(minHeight: 200)
                     }
 
+                    // 附件（TASK-052）：文件 App 选文件，已选的列在正文下面，可逐个移除。
+                    Section {
+                        ForEach(attachments) { attachment in
+                            HStack {
+                                Image(systemName: "paperclip")
+                                    .foregroundStyle(.secondary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(attachment.filename)
+                                        .lineLimit(1)
+                                    Text(Self.formattedSize(attachment.data.count))
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button {
+                                    attachments.removeAll { $0.id == attachment.id }
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 10, weight: .bold))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("移除附件\(attachment.filename)")
+                            }
+                        }
+                        Button {
+                            isShowingFileImporter = true
+                        } label: {
+                            Label("添加附件", systemImage: "paperclip")
+                        }
+                        .accessibilityLabel("添加附件")
+                    } header: {
+                        Text("附件")
+                    } footer: {
+                        Text("单个附件不超过 10 MB，超大文件请先压缩或换网盘链接。")
+                    }
+
                     if let errorMessage {
                         Section {
                             Text(errorMessage)
@@ -229,6 +287,24 @@ struct ComposeView: View {
             .onChange(of: subject) { scheduleDraftSave() }
             .onChange(of: bodyText) { scheduleDraftSave() }
             .onChange(of: selectedAccountId) { scheduleDraftSave() }
+            .fileImporter(
+                isPresented: $isShowingFileImporter,
+                allowedContentTypes: [.item],
+                allowsMultipleSelection: true
+            ) { result in
+                handlePickedFiles(result)
+            }
+            .alert(
+                "附件过大",
+                isPresented: Binding(
+                    get: { oversizeMessage != nil },
+                    set: { if !$0 { oversizeMessage = nil } }
+                )
+            ) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(oversizeMessage ?? "")
+            }
         }
     }
 
@@ -323,8 +399,41 @@ struct ComposeView: View {
         toInput = ""
         subject = ""
         bodyText = ""
+        attachments = []
         errorMessage = nil
         clearDraft()
+    }
+
+    // MARK: - 附件（TASK-052）
+
+    /// 文件 App 选完文件：逐个读进内存；超 10 MB 的不加，攒到提示里一次告诉用户；
+    /// 读不到的也报出来，不静默丢掉。MIME 按扩展名取，取不到按通用二进制算。
+    private func handlePickedFiles(_ result: Result<[URL], Error>) {
+        guard case .success(let urls) = result else {
+            errorMessage = "无法读取所选文件，请重试"
+            return
+        }
+        var oversize: [String] = []
+        for url in urls {
+            let accessing = url.startAccessingSecurityScopedResource()
+            defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url) else {
+                errorMessage = "无法读取「\(url.lastPathComponent)」，请重试"
+                continue
+            }
+            if data.count > Self.maxAttachmentBytes {
+                oversize.append(url.lastPathComponent)
+                continue
+            }
+            let mimeType = UTType(filenameExtension: url.pathExtension.lowercased())?.preferredMIMEType
+                ?? "application/octet-stream"
+            attachments.append(ComposeAttachment(
+                filename: url.lastPathComponent, mimeType: mimeType, data: data
+            ))
+        }
+        if !oversize.isEmpty {
+            oversizeMessage = "「\(oversize.joined(separator: "」「"))」超过 10 MB，未添加。"
+        }
     }
 
     // MARK: - 发送
@@ -334,7 +443,10 @@ struct ComposeView: View {
         isSending = true
         errorMessage = nil
         let toText = allRecipientAddresses.joined(separator: ", ")
-        if let error = await store.sendMail(from: account, toText: toText, subject: subject, body: bodyText) {
+        let swiftMailAttachments = attachments.map {
+            Attachment(filename: $0.filename, mimeType: $0.mimeType, data: $0.data)
+        }
+        if let error = await store.sendMail(from: account, toText: toText, subject: subject, body: bodyText, attachments: swiftMailAttachments) {
             errorMessage = error
             isSending = false
             return
@@ -346,6 +458,15 @@ struct ComposeView: View {
         try? await Task.sleep(for: .milliseconds(750))
         dismiss()
     }
+}
+
+/// 写信时已选的附件（TASK-052）：只放内存，不进草稿、不进 SwiftData、不进日志。
+/// 发信时转成 SwiftMail 的 `Attachment` 再交给 `MailStore.sendMail`。
+struct ComposeAttachment: Identifiable {
+    var id = UUID()
+    var filename: String
+    var mimeType: String
+    var data: Data
 }
 
 /// 收件人胶囊（TASK-012）：姓名 + 地址；存草稿时一起编进 JSON。
