@@ -23,6 +23,8 @@ actor ImageLoader {
         try? FileManager.default.createDirectory(
             at: diskDirectory, withIntermediateDirectories: true
         )
+        // TASK-035：启动时也修剪一次（之前只在写入时修剪，长期不写就一直超限）。
+        pruneDiskIfNeeded()
         // 内存警告清内存缓存（TASK-016）：磁盘缓存不动，下次再读。
         NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification,
@@ -44,7 +46,7 @@ actor ImageLoader {
         }
         if let data = diskData(for: url),
            let image = Self.downsampled(data: data, maxPixelSize: maxPixelSize) {
-            memoryCache.setObject(image, forKey: url as NSURL)
+            memoryCache.setObject(image, forKey: url as NSURL, cost: Self.memoryCost(of: image))
             touchDiskFile(for: url)
             return image
         }
@@ -53,12 +55,19 @@ actor ImageLoader {
             guard let http = response as? HTTPURLResponse, http.statusCode == 200,
                   let image = Self.downsampled(data: data, maxPixelSize: maxPixelSize)
             else { return nil }
-            memoryCache.setObject(image, forKey: url as NSURL)
+            memoryCache.setObject(image, forKey: url as NSURL, cost: Self.memoryCost(of: image))
             writeDiskData(data, for: url)
             return image
         } catch {
             return nil
         }
+    }
+
+    /// 内存缓存的 cost（TASK-035）：不传 cost 时 totalCostLimit（50MB）
+    /// 不生效，只剩 200 张的数量上限；按解码后的字节数算。
+    private static func memoryCost(of image: UIImage) -> Int {
+        guard let cgImage = image.cgImage else { return 0 }
+        return cgImage.bytesPerRow * cgImage.height
     }
 
     func clearMemoryCache() {
