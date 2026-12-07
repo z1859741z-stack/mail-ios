@@ -20,6 +20,8 @@ struct InboxView: View {
     @AppStorage("displayName") private var displayName = "伊森"
     /// 演示模式（TASK-017）：开着时问候不用真名，顶栏账号筛显示虚构账号。
     @AppStorage("demoMode") private var demoMode = true
+    /// 外观（TASK-038）：与设置页同一份 @AppStorage，顶栏按钮切三态。
+    @AppStorage("appearance") private var appearance = AppAppearance.system
     @Namespace private var zoomNamespace
 
     @State private var selectedAccountId: UUID?
@@ -445,6 +447,24 @@ struct InboxView: View {
 
             Spacer()
 
+            // 深浅色切换（TASK-038）：跟随系统 → 浅色 → 深色 → 跟随系统
+            // 循环；图标跟当前状态走，与写信按钮同一样式（40 圆、玻璃底）。
+            Button {
+                switch appearance {
+                case .system: appearance = .light
+                case .light: appearance = .dark
+                case .dark: appearance = .system
+                }
+            } label: {
+                Image(systemName: appearanceIcon)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: 38, height: 38)
+                    .adaptiveGlass(in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("切换外观（当前：\(appearance.title)）")
+
             Button {
                 showCompose = true
             } label: {
@@ -458,6 +478,15 @@ struct InboxView: View {
             .accessibilityLabel("写信")
         }
         .padding(.horizontal, 16)
+    }
+
+    /// 深浅色切换按钮图标（TASK-038）：三态一眼能分清。
+    private var appearanceIcon: String {
+        switch appearance {
+        case .system: return "circle.lefthalf.filled"
+        case .light: return "sun.max.fill"
+        case .dark: return "moon.fill"
+        }
     }
 
     /// 账号筛选胶囊（TASK-014，R9；TASK-029 复用到搜索 Tab）：
