@@ -565,7 +565,7 @@ actor SwiftMailProvider: MailProvider {
                 let chunk: Data
                 if let uid = info.uid {
                     chunk = try await server.fetchPart(
-                        section: part.section, of: UID(uid), offset: offset, count: count)
+                        section: part.section, of: uid, offset: offset, count: count)
                 } else {
                     chunk = try await server.fetchPart(
                         section: part.section, of: info.sequenceNumber, offset: offset, count: count)
