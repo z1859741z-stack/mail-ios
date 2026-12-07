@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-037 订阅判定：按 List-Unsubscribe 头识别订阅邮件
 
