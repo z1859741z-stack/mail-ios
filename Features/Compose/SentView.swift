@@ -76,6 +76,12 @@ private struct SentDetailView: View {
                 Text(Self.dateText(for: sent.date))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                // 附件标记（TASK-061）：有附件才显示，只记个数，和列表行同一套写法。
+                if sent.attachmentCount > 0 {
+                    Label("\(sent.attachmentCount) 个附件", systemImage: "paperclip")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
                 Divider()
                 Text(sent.body)
                     .font(.body)

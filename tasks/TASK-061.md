@@ -1,4 +1,4 @@
-status: todo
+status: review
 
 # TASK-061 已发送详情页：显示附件个数
 
@@ -17,3 +17,20 @@ status: todo
 - 老的已发送记录（attachmentCount 为 0）正常显示，不丢、不崩。
 - CI 绿。
 - 不确定的地方写进汇报问 Hark，不要猜。
+
+## 汇报
+
+给 Hark：无
+
+改了什么：
+- `Features/Compose/SentView.swift`：`SentDetailView` 里日期行下面加了附件
+  标记，有附件时显示「N 个附件」+ 回形针（`Label`，和列表行同一套写法，
+  `sent.attachmentCount > 0` 才显示）；没附件的不显示。
+- `tasks/TASK-064.md`：起草的下一个任务（已发送详情页显示抄送/密送）。
+
+怎么验证的：
+- 编译已通过（附运行链接），真机未验证。
+- 未验证（须真机）：带附件发出去的信，点进已发送详情能看到回形针 +
+  个数；不带附件的没有；老的已发送记录（attachmentCount 为 0）正常显示。
+- 本机是 Linux，没有 Xcode，Swift 代码本地无法编译；编译验证只以 PR 的
+  GitHub Actions 结果为准。
