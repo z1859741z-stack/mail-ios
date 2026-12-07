@@ -45,6 +45,11 @@ struct MessageDetailView: View {
     @State private var bodyHeight: CGFloat = 200
     @State private var showCapsule = true
     @State private var lastScrollOffset: CGFloat = 0
+    /// 回顶部按钮（TASK-051）：正文滚过一屏后出现，点后平滑滚回顶部。
+    @State private var showScrollTop = false
+    /// 详情页滚动区的可见高度（TASK-051）：几何回调更新，默认 800
+    ///（约一屏），用来判定「滚过一屏」。
+    @State private var scrollViewHeight: CGFloat = 800
     @State private var showSnoozeSheet = false
     /// 写信（TASK-031）：回复/全部回复/转发打开的写信页，带预填。
     @State private var showCompose = false
@@ -95,43 +100,56 @@ struct MessageDetailView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            VStack(spacing: 0) {
-                topBar
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        headerSection
-                        unsubscribeSection
-                        bodySection
-                        attachmentsSection
+        ScrollViewReader { proxy in
+            ZStack(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    topBar
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            headerSection
+                            unsubscribeSection
+                            bodySection
+                            attachmentsSection
+                        }
+                        .id("top")
+                        .padding(.horizontal, ThemeSize.listMargin)
+                        .padding(.top, 4)
+                        .padding(.bottom, 110)
                     }
-                    .padding(.horizontal, ThemeSize.listMargin)
-                    .padding(.top, 4)
-                    .padding(.bottom, 110)
-                }
-                .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { _, newY in
-                    // 下滑藏胶囊，上滑/回顶再出现。
-                    if newY <= 0 {
-                        showCapsule = true
-                    } else if newY > lastScrollOffset + 4 {
-                        showCapsule = false
-                    } else if newY < lastScrollOffset - 4 {
-                        showCapsule = true
+                    .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { _, newY in
+                        // 下滑藏胶囊，上滑/回顶再出现。
+                        if newY <= 0 {
+                            showCapsule = true
+                        } else if newY > lastScrollOffset + 4 {
+                            showCapsule = false
+                        } else if newY < lastScrollOffset - 4 {
+                            showCapsule = true
+                        }
+                        lastScrollOffset = newY
+                        // TASK-051：滚过一屏（可见高度）出现回顶部按钮；
+                        // 短正文滚不到一屏，按钮不会出现。
+                        showScrollTop = newY > scrollViewHeight
                     }
-                    lastScrollOffset = newY
+                    .onScrollGeometryChange(for: CGFloat.self, of: { $0.visibleRect.height }) { _, height in
+                        scrollViewHeight = height
+                    }
                 }
-            }
-            if showCapsule {
-                bottomCapsule
-            }
-            if let toastMessage {
-                Text(toastMessage)
-                    .font(.subheadline)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .adaptiveGlass(in: Capsule())
-                    .padding(.bottom, 96)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                if showCapsule {
+                    bottomCapsule
+                }
+                if showScrollTop {
+                    backToTopButton(proxy: proxy)
+                        .animation(.easeInOut(duration: 0.2), value: showScrollTop)
+                }
+                if let toastMessage {
+                    Text(toastMessage)
+                        .font(.subheadline)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .adaptiveGlass(in: Capsule())
+                        .padding(.bottom, 96)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
         }
         .background(ThemeBackgroundSpots())
@@ -551,6 +569,38 @@ struct MessageDetailView: View {
                 }
             }
         }
+    }
+
+    /// 回顶部按钮（TASK-051）：右下角 40 圆玻璃按钮，和顶栏圆按钮
+    /// 同一样式（ThemeSize.roundButton + adaptiveGlass 圆形）；
+    /// 只在滚过一屏后出现（showScrollTop），点后平滑滚回顶部，
+    /// 回到顶部后按钮自己消失。放在底部胶囊上方（bottom 92），
+    /// 不挡操作栏和正文；短正文不出现。图标 + 无障碍标签，无文字。
+    private func backToTopButton(proxy: ScrollViewProxy) -> some View {
+        VStack {
+            Spacer()
+            HStack {
+                Spacer()
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.easeInOut(duration: 0.3)) {
+                        proxy.scrollTo("top", anchor: .top)
+                    }
+                } label: {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Color.primaryText)
+                        .frame(width: ThemeSize.roundButton, height: ThemeSize.roundButton)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .adaptiveGlass(in: Circle())
+                .accessibilityLabel("回顶部")
+            }
+        }
+        .padding(.trailing, ThemeSize.listMargin)
+        .padding(.bottom, 92)
+        .transition(.opacity)
     }
 
     // MARK: - 底部悬浮胶囊
