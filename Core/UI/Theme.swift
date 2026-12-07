@@ -24,8 +24,8 @@ extension Color {
     /// 玻璃底：浅 白 22% / 深 #282A2F 20%。
     static let glassBase = dynamic(light: .white.opacity(0.22), dark: rgb(40, 42, 47, 0.20))
 
-    /// 分隔线：浅 rgba(120,125,135,.16) / 深 白 9%。
-    static let separator = dynamic(light: rgb(120, 125, 135, 0.16), dark: .white.opacity(0.09))
+    /// 分隔线：浅 rgba(120,125,135,.14) / 深 白 8%（v2 各稿 --line，TASK-070 对稿统一）。
+    static let separator = dynamic(light: rgb(120, 125, 135, 0.14), dark: .white.opacity(0.08))
 
     // MARK: - 文字
 
@@ -104,6 +104,10 @@ extension Color {
 
     /// 设置页开关开启色（Settings 稿 --on）：浅 #2E9E57 / 深 #3DBB6A。
     static let settingsToggleOn = dynamic(light: rgb(46, 158, 87), dark: rgb(61, 187, 106))
+
+    /// 设置页外观三段切换选中段底色（Settings 稿 .seg span.on）：
+    /// 浅 --cardb 白 / 深 白 16%（TASK-070 对稿统一）。
+    static let settingsSegSelected = dynamic(light: .white, dark: .white.opacity(0.16))
 
     /// 搜索高亮（TASK-050）：搜索结果里命中词的强调色，只改颜色 + 半粗，
     /// 不用底色，不跳。v2 稿（TASK-067）：mark 用 --accent，和 v2Accent
@@ -187,8 +191,8 @@ enum ThemeSize {
     static let tabCapsuleCorner: CGFloat = 28
     /// 列表左右边距 20。
     static let listMargin: CGFloat = 20
-    /// 头像与文字间距 13。
-    static let avatarTextSpacing: CGFloat = 13
+    /// 头像与文字间距 12（v2 Detail 稿 gap 12，TASK-070 对稿统一）。
+    static let avatarTextSpacing: CGFloat = 12
     /// 图片块/操作容器圆角 16–18。
     static let cardCorner: CGFloat = 16
 }
@@ -247,5 +251,27 @@ enum AppAppearance: String, CaseIterable, Identifiable {
         case .light: return .light
         case .dark: return .dark
         }
+    }
+}
+
+/// 底部渐隐遮罩（v2 各稿）：贴底边，底下 30% 高度是纯底色、
+/// 向上渐隐到透明；盖在列表内容之上、浮动底栏/胶囊之下，
+/// 不拦截触摸。Main / Search 稿 130、Detail 稿 150
+///（Swipe 稿 160 是同一屏、含 toast 时的画法，本轮按 Main 稿 130）。
+struct BottomFadeView: View {
+    let height: CGFloat
+
+    var body: some View {
+        LinearGradient(
+            stops: [
+                .init(color: Color.v2Background, location: 0),
+                .init(color: Color.v2Background, location: 0.3),
+                .init(color: Color.clear, location: 1),
+            ],
+            startPoint: .bottom, endPoint: .top
+        )
+        .frame(height: height)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .allowsHitTesting(false)
     }
 }
