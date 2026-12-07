@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-042 附件：下载完给分享/保存入口
 
