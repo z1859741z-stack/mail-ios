@@ -13,8 +13,8 @@ import SwiftMail
 extension StoreData.StoreType: @unchecked Sendable {}
 
 /// 真实 IMAP 收信（SwiftMail 1.18.0，Hark 2026-12-06 定）。
-/// QQ / Gmail / 163 走 993 隐式 TLS + 密码登录；Outlook 走 993 + OAuth2 XOAUTH2，
-/// token 过期自动刷新（OutlookTokenStore）。163 登录后发 IMAP ID 命令
+/// QQ / Gmail / 网易走 993 隐式 TLS + 密码登录；Outlook 走 993 + OAuth2 XOAUTH2，
+/// token 过期自动刷新（OutlookTokenStore）。网易登录后发 IMAP ID 命令
 /// （网易要求，否则 SELECT 报 Unsafe Login，见 applyNetEaseIdentification）。
 /// 凭据每次现取现用，只进 Keychain，不写日志、不进缓存。
 actor SwiftMailProvider: MailProvider {
@@ -40,19 +40,22 @@ actor SwiftMailProvider: MailProvider {
     }
 
     /// 各家 IMAP 入口，都是 993 隐式 TLS。
-    static func serverSettings(for type: Account.AccountType) -> (host: String, port: Int)? {
+    /// 网易按邮箱后缀连各自服务器（TASK-043）：@163.com → imap.163.com，
+    /// @126.com → imap.126.com，@yeah.net → imap.yeah.net；映射只在
+    /// NeteaseHosts 里写一份，这里只调它。emailAddress 为空时默认 163。
+    static func serverSettings(for type: Account.AccountType, emailAddress: String? = nil) -> (host: String, port: Int)? {
         switch type {
         case .qq: return ("imap.qq.com", 993)
         case .gmail: return ("imap.gmail.com", 993)
         case .outlook: return ("outlook.office365.com", 993)
-        case .netease: return ("imap.163.com", 993)
+        case .netease: return NeteaseHosts.imap(for: emailAddress ?? "")
         }
     }
 
     /// 保存账号前只验证一次：连通 + 登录 + 能进 INBOX。不保存任何东西。
-    /// 只给密码登录的 QQ / Gmail / 163 用；Outlook 走下面的 verifyOutlook。
+    /// 只给密码登录的 QQ / Gmail / 网易用；Outlook 走下面的 verifyOutlook。
     static func verify(emailAddress: String, type: Account.AccountType, password: String) async throws {
-        guard type != .outlook, let settings = serverSettings(for: type) else {
+        guard type != .outlook, let settings = serverSettings(for: type, emailAddress: emailAddress) else {
             throw RealMailError.unsupportedAccountType
         }
         let server = IMAPServer(host: settings.host, port: settings.port)
@@ -83,7 +86,7 @@ actor SwiftMailProvider: MailProvider {
         }
     }
 
-    /// 按账号类型登录：QQ / Gmail / 163 用密码；Outlook 用 XOAUTH2，
+    /// 按账号类型登录：QQ / Gmail / 网易用密码；Outlook 用 XOAUTH2，
     /// token 现取现刷，认证成功后换成动态取 token 的提供方，
     /// 这样 SwiftMail 内部重连时拿到的永远是有效 token。
     private func login(server: IMAPServer) async throws {
@@ -107,7 +110,7 @@ actor SwiftMailProvider: MailProvider {
         }
     }
 
-    /// 163（网易）要求登录后发 IMAP `ID` 命令（RFC 2971，带 name/version/vendor），
+    /// 网易要求登录后发 IMAP `ID` 命令（RFC 2971，带 name/version/vendor），
     /// 否则 SELECT 报 Unsafe Login。SwiftMail 1.18.0 原生支持，不用 fork 库：
     /// `IMAPServer.setClientIdentification` 会把身份存在连接上，认证成功后
     /// 自动在每条连接（主连接、IDLE、内部重连）上补发 ID；服务器没通告 ID
@@ -127,7 +130,7 @@ actor SwiftMailProvider: MailProvider {
     /// SPECIAL-USE 属性优先，中文名兜底（见 MailboxFolders）。
     /// 注意：App 目前只读 INBOX，这里暂无调用方。
     func fetchFolderNames() async throws -> [MailboxRole: String] {
-        guard let settings = Self.serverSettings(for: account.type) else {
+        guard let settings = Self.serverSettings(for: account.type, emailAddress: account.emailAddress) else {
             throw RealMailError.unsupportedAccountType
         }
         let server = IMAPServer(host: settings.host, port: settings.port)
@@ -146,7 +149,7 @@ actor SwiftMailProvider: MailProvider {
         }
     }
 
-    /// 文件夹列表 → 角色映射（QQ / 163 中文名、Gmail [Gmail]/Trash 等都认）。
+    /// 文件夹列表 → 角色映射（QQ / 网易中文名、Gmail [Gmail]/Trash 等都认）。
     private static func folderNames(from mailboxes: [Mailbox.Info]) -> [MailboxRole: String] {
         var result: [MailboxRole: String] = [:]
         for mailbox in mailboxes {
@@ -158,10 +161,10 @@ actor SwiftMailProvider: MailProvider {
     }
 
     /// 把一封邮件移到服务器「已删除」文件夹（TASK-014：删除的 5 秒撤销窗口过后才调）。
-    /// 文件夹名按上面的角色映射取（QQ / Gmail / 163 各自的文件夹名），
+    /// 文件夹名按上面的角色映射取（QQ / Gmail / 网易各自的文件夹名），
     /// 映射不到时退到 SwiftMail 内置的 moveToTrash（SPECIAL-USE \Trash，兜底 "Trash"）。
     /// 服务器不支持 MOVE 时 SwiftMail 自动退到 COPY + 删原信 + EXPUNGE。
-    func moveToTrash(uid: UInt32) async throws {        guard let settings = Self.serverSettings(for: account.type) else {
+    func moveToTrash(uid: UInt32) async throws {        guard let settings = Self.serverSettings(for: account.type, emailAddress: account.emailAddress) else {
             throw RealMailError.unsupportedAccountType
         }
         let server = IMAPServer(host: settings.host, port: settings.port)
@@ -188,7 +191,7 @@ actor SwiftMailProvider: MailProvider {
     /// 找不到归档文件夹时抛 noArchiveFolder，调用方只标已读。
     /// 服务器不支持 MOVE 时 SwiftMail 自动退到 COPY + 删原信 + EXPUNGE。
     func moveToArchive(uid: UInt32) async throws {
-        guard let settings = Self.serverSettings(for: account.type) else {
+        guard let settings = Self.serverSettings(for: account.type, emailAddress: account.emailAddress) else {
             throw RealMailError.unsupportedAccountType
         }
         let server = IMAPServer(host: settings.host, port: settings.port)
@@ -211,7 +214,7 @@ actor SwiftMailProvider: MailProvider {
     /// 映射不到已发送文件夹时什么都不做，不报错。APPEND 失败抛错，
     /// 调用方只轻提示，不影响发信结果、不重试。已发送里的那封标已读。
     func appendToSent(email: Email) async throws {
-        guard let settings = Self.serverSettings(for: account.type) else {
+        guard let settings = Self.serverSettings(for: account.type, emailAddress: account.emailAddress) else {
             throw RealMailError.unsupportedAccountType
         }
         let server = IMAPServer(host: settings.host, port: settings.port)
@@ -234,7 +237,7 @@ actor SwiftMailProvider: MailProvider {
     /// flag 是 `Flag`（.seen / .flagged 等）。先 selectMailbox("INBOX")，
     /// 与 moveToTrash 同一套路。
     func setFlags(uid: UInt32, flags: [Flag], operation: StoreData.StoreType) async throws {
-        guard let settings = Self.serverSettings(for: account.type) else {
+        guard let settings = Self.serverSettings(for: account.type, emailAddress: account.emailAddress) else {
             throw RealMailError.unsupportedAccountType
         }
         let server = IMAPServer(host: settings.host, port: settings.port)
@@ -262,7 +265,7 @@ actor SwiftMailProvider: MailProvider {
     /// 序列号在删信/移信时会变，分页只保证“当时那一页”的内容，
     /// 跨页去重由调用方按 id 做。
     func fetchInboxPage(page: Int, pageSize: Int) async throws -> [MailMessage] {
-        guard let settings = Self.serverSettings(for: account.type) else {
+        guard let settings = Self.serverSettings(for: account.type, emailAddress: account.emailAddress) else {
             throw RealMailError.unsupportedAccountType
         }
         let server = IMAPServer(host: settings.host, port: settings.port)
@@ -315,7 +318,7 @@ actor SwiftMailProvider: MailProvider {
     }
 
     private func fetchBody(info: MessageInfo) async throws -> String {
-        guard let settings = Self.serverSettings(for: account.type) else {
+        guard let settings = Self.serverSettings(for: account.type, emailAddress: account.emailAddress) else {
             throw RealMailError.unsupportedAccountType
         }
         let server = IMAPServer(host: settings.host, port: settings.port)
@@ -360,7 +363,7 @@ actor SwiftMailProvider: MailProvider {
     }
 
     private func fetchMessageDetail(info: MessageInfo) async throws -> MessageDetail {
-        guard let settings = Self.serverSettings(for: account.type) else {
+        guard let settings = Self.serverSettings(for: account.type, emailAddress: account.emailAddress) else {
             throw RealMailError.unsupportedAccountType
         }
         let server = IMAPServer(host: settings.host, port: settings.port)
@@ -432,7 +435,7 @@ actor SwiftMailProvider: MailProvider {
     private func fetchAttachmentData(
         info: MessageInfo, section: String, encoding: String?
     ) async throws -> Data {
-        guard let settings = Self.serverSettings(for: account.type) else {
+        guard let settings = Self.serverSettings(for: account.type, emailAddress: account.emailAddress) else {
             throw RealMailError.unsupportedAccountType
         }
         let server = IMAPServer(host: settings.host, port: settings.port)

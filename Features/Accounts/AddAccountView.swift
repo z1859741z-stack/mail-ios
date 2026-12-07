@@ -52,7 +52,7 @@ struct AddAccountView: View {
                     if detectedType == .outlook {
                         Text("Outlook 用 Microsoft 账号登录（OAuth2）：点下面按钮后在微软登录页授权，不用输密码。token 只保存在本机钥匙串。")
                     } else if detectedType == .netease {
-                        Text("网易邮箱用授权码（不是邮箱密码）：先在 163 邮箱网页端「设置 → POP3/SMTP/IMAP」里开启 IMAP 服务并生成授权码。凭据只保存在本机钥匙串。")
+                        Text("网易邮箱用授权码（不是邮箱密码）：先在\(neteaseWebmailName)网页端「设置 → POP3/SMTP/IMAP」里开启 IMAP 服务并生成授权码。凭据只保存在本机钥匙串。")
                     } else {
                         Text("QQ 邮箱用授权码（先在 QQ 邮箱设置里开启 IMAP 并生成授权码）；Gmail 用应用专用密码（不是谷歌账号密码）。凭据只保存在本机钥匙串。")
                     }
@@ -105,12 +105,25 @@ struct AddAccountView: View {
         }
     }
 
+    /// 网易网页端叫法按后缀走（TASK-043）：126 账号去 126 网页端开 IMAP，
+    /// 别写成 163。163 / yeah.net 同理。
+    private var neteaseWebmailName: String {
+        switch NeteaseHosts.domain(for: emailAddress) {
+        case "126.com": return "126 邮箱"
+        case "yeah.net": return "Yeah.net 邮箱"
+        default: return "163 邮箱"
+        }
+    }
+
     private func imapHost(for type: Account.AccountType) -> String {
         switch type {
         case .qq: return "imap.qq.com:993"
         case .gmail: return "imap.gmail.com:993"
         case .outlook: return "outlook.office365.com"
-        case .netease: return "imap.163.com:993"
+        case .netease:
+            // TASK-043：显示的也是按后缀的服务器，和实际连的一致。
+            let settings = NeteaseHosts.imap(for: emailAddress)
+            return "\(settings.host):\(settings.port)"
         }
     }
 
