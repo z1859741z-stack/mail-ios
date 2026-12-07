@@ -1,0 +1,13 @@
+import UIKit
+
+/// 统一触觉反馈：轻动作轻触觉，完成 / 删除 / 稍后用中触觉。
+/// 只在状态切换、提交操作时触发，不要在输入文字时触发。
+enum HapticFeedback {
+    static func light() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    static func medium() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    }
+}

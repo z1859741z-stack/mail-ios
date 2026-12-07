@@ -1,0 +1,151 @@
+import SwiftUI
+import UIKit
+
+/// 邮件列表行的第一批手感优化：
+/// 1. 未读小圆点（不只靠加粗和字色）；
+/// 2. 日期走 `MailDateFormatter`，补星期；
+/// 3. 长按上下文菜单：复制地址、标未读 / 已读、星标、稍后、删除；
+/// 4. 发件人名为空时用邮箱地址兜底，长文本不丢信息。
+///
+/// 用法：在 `InboxView.messageRow` / `simpleRow` 里，把原来的 `rowContent`
+/// 布局换成这个视图；外层保留现有 `swipeActions`、点按进详情和入场动画。
+struct MailRowUXView: View {
+    let message: MailMessage
+    let store: MailStore
+    /// 长按菜单里的「稍后」：交给父页面打开 SnoozeSheet（和左滑稍后同一个 sheet）。
+    var onRequestSnooze: () -> Void
+
+    init(message: MailMessage,
+         store: MailStore,
+         onRequestSnooze: @escaping () -> Void = {}) {
+        self.message = message
+        self.store = store
+        self.onRequestSnooze = onRequestSnooze
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            senderRow
+            subjectRow
+            snippetRow
+            addressFallbackRow
+        }
+        .contextMenu {
+            copyButton
+            readToggleButton
+            starButton
+            snoozeButton
+            deleteButton
+        }
+    }
+
+    // MARK: - 行内布局
+
+    private var senderRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if !message.isRead {
+                Circle()
+                    .fill(Color.unreadBadge)
+                    .frame(width: 8, height: 8)
+            }
+            Text(displaySenderName)
+                .font(.headline)
+                .fontWeight(message.isRead ? .regular : .semibold)
+                .lineLimit(1)
+            Spacer()
+            Text(MailDateFormatter.rowText(message.date))
+                .font(ThemeFont.dateText)
+                .foregroundStyle(Color.weakText)
+        }
+    }
+
+    private var subjectRow: some View {
+        Text(message.subject.isEmpty ? "（无主题）" : message.subject)
+            .font(.subheadline)
+            .fontWeight(message.isRead ? .regular : .semibold)
+            .lineLimit(1)
+    }
+
+    @ViewBuilder
+    private var snippetRow: some View {
+        if !message.snippet.isEmpty {
+            Text(message.snippet)
+                .font(ThemeFont.snippet)
+                .foregroundStyle(Color.secondaryText)
+                .lineLimit(1)
+        }
+    }
+
+    @ViewBuilder
+    private var addressFallbackRow: some View {
+        if !message.senderAddress.isEmpty {
+            Text(message.senderAddress)
+                .font(.caption)
+                .foregroundStyle(Color.weakText)
+                .lineLimit(1)
+        }
+    }
+
+    private var displaySenderName: String {
+        message.senderName.isEmpty ? message.senderAddress : message.senderName
+    }
+
+    // MARK: - 长按菜单
+
+    private var copyButton: some View {
+        Button {
+            UIPasteboard.general.string = message.senderAddress
+            HapticFeedback.light()
+        } label: {
+            Label("复制发件人地址", systemImage: "doc.on.doc")
+        }
+    }
+
+    private var readToggleButton: some View {
+        Button {
+            if message.isRead {
+                store.markUnread(message)
+            } else {
+                store.markRead(message)
+            }
+            HapticFeedback.light()
+        } label: {
+            Label(
+                message.isRead ? "标为未读" : "标为已读",
+                systemImage: message.isRead ? "envelope.badge" : "envelope.open"
+            )
+        }
+    }
+
+    private var starButton: some View {
+        Button {
+            HapticFeedback.light()
+            store.toggleStar(message)
+        } label: {
+            Label(
+                message.isStarred ? "取消星标" : "星标",
+                systemImage: message.isStarred ? "star.slash" : "star"
+            )
+        }
+    }
+
+    private var snoozeButton: some View {
+        Button {
+            HapticFeedback.medium()
+            onRequestSnooze()
+        } label: {
+            Label("稍后", systemImage: "clock")
+        }
+    }
+
+    private var deleteButton: some View {
+        Button(role: .destructive) {
+            HapticFeedback.medium()
+            store.deleteMessage(message)
+        } label: {
+            Label("移到废纸篓", systemImage: "trash")
+        }
+    }
+}
+
+

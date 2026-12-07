@@ -1,0 +1,26 @@
+import Foundation
+
+/// 邮件列表日期文案：今天只显示时间；明天 / 本周显示星期；更早显示 MM-dd HH:mm。
+/// 对应 InboxView 里原来的 `timeText(for:)`，替换后未读扫读更快。
+enum MailDateFormatter {
+    static func rowText(_ date: Date) -> String {
+        let calendar = Calendar.current
+        let timeFormatter = DateFormatter()
+        timeFormatter.dateFormat = "HH:mm"
+        let time = timeFormatter.string(from: date)
+
+        if calendar.isDateInToday(date) { return time }
+        if calendar.isDateInTomorrow(date) { return "明天 \(time)" }
+
+        let weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+        if let nextWeek = calendar.date(byAdding: .day, value: 7, to: Date()),
+           date < nextWeek {
+            let weekday = calendar.component(.weekday, from: date)
+            return "\(weekdays[weekday - 1]) \(time)"
+        }
+
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MM-dd HH:mm"
+        return formatter.string(from: date)
+    }
+}
