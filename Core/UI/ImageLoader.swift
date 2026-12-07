@@ -123,7 +123,9 @@ actor ImageLoader {
     }
 
     /// 超上限时按修改时间从旧往新删，删到 80% 为止。
-    private func pruneDiskIfNeeded() {
+    /// nonisolated：只读 let 常量（diskDirectory、maxDiskBytes）和
+    /// FileManager，init 里（同步非隔离上下文）也要能调。
+    private nonisolated func pruneDiskIfNeeded() {
         let manager = FileManager.default
         guard let files = try? manager.contentsOfDirectory(
             at: diskDirectory,
