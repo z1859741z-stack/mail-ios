@@ -38,6 +38,10 @@ targets:
       properties:
         CFBundleDisplayName: 邮箱
         CFBundleName: 邮箱
+        # 版号（R14）：跟 settings 里的 MARKETING_VERSION / CURRENT_PROJECT_VERSION 走，
+        # 不写这两行时 XcodeGen 生成的 Info.plist 固定是 1.0 / 1，设置页读到的版本号就不对。
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         # 后台刷新（TASK-018）：BGAppRefreshTask 要 fetch 后台模式，
         # 任务标识必须在 BGTaskSchedulerPermittedIdentifiers 里登记，
