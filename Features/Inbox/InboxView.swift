@@ -436,6 +436,18 @@ struct InboxView: View {
                     }
                 }
                 .padding(.horizontal, 16)
+                // 上次同步时间（TASK-054）：只在同步成功过时显示；失败不更新，
+                // 仍显示上一次成功的时间。TimelineView 每 60 秒重算一次相对时间，
+                // 「刚刚同步」不会一直挂着。演示模式也显示（演示同步也记时间）。
+                if let lastSyncAt = store.lastSyncAt {
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        Text(Self.lastSyncText(since: lastSyncAt, now: context.date))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             // 顶栏 + 问候区入场（TASK-019）：开屏退场后 0.06 秒淡入上移。
             .entranceAppear(appeared: entranceAppeared, delay: 0.06)
@@ -821,6 +833,24 @@ struct InboxView: View {
             formatter.dateFormat = "MM-dd"
             return formatter.string(from: date)
         }
+    }
+
+    /// 上次同步时间文字（TASK-054）：1 分钟内「刚刚同步」，1 小时内
+    /// 「N 分钟前同步」，今天内「今天 HH:mm 同步」，昨天「昨天 HH:mm 同步」，
+    /// 更早「MM-dd HH:mm 同步」。
+    private static func lastSyncText(since date: Date, now: Date) -> String {
+        let seconds = now.timeIntervalSince(date)
+        if seconds < 60 { return "刚刚同步" }
+        if seconds < 3600 { return "\(Int(seconds / 60)) 分钟前同步" }
+        let timeFormatter = DateFormatter()
+        timeFormatter.dateFormat = "HH:mm"
+        let time = timeFormatter.string(from: date)
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return "今天 \(time) 同步" }
+        if calendar.isDateInYesterday(date) { return "昨天 \(time) 同步" }
+        let dayFormatter = DateFormatter()
+        dayFormatter.dateFormat = "MM-dd"
+        return "\(dayFormatter.string(from: date)) \(time) 同步"
     }
 
     /// 完成 = 标已读 + 记进已处理 Tab + 后台归档到服务器

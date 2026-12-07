@@ -1,4 +1,4 @@
-status: todo
+status: review
 
 # TASK-054 收件箱：显示上次同步时间
 
@@ -15,3 +15,18 @@ status: todo
 - 一次都没同步过时不显示假时间。
 - CI 绿。
 - 不确定的地方写进汇报问 Hark，不要猜（显示位置、时间格式需 Hark 定可直接在汇报里写结论）。
+
+## 汇报
+
+给 Hark：无（显示位置与时间格式按任务要求由实现定，结论写在下面）
+
+改了哪些文件：
+- Core/Mail/MailStore.swift：`lastSyncAt` 由 private 改为内部 var（只给收件箱读）；只在同步成功后更新——全失败且无内容可看时直接 return，不更新时间，界面仍显示上一次成功的时间。
+- Features/Inbox/InboxView.swift：收件箱列表顶部、筛选行下方显示一行小字（caption、次要色，不挡顶栏胶囊和筛选行）；只有同步成功过才显示，一次都没同步过不显示假时间；用 TimelineView 每 60 秒重算一次相对时间，「刚刚同步」不会一直挂着。时间格式实现定：1 分钟内「刚刚同步」，1 小时内「N 分钟前同步」，今天内「今天 HH:mm 同步」，昨天「昨天 HH:mm 同步」，更早「MM-dd HH:mm 同步」。演示模式也显示（演示同步也记 lastSyncAt）。
+
+怎么验证的：
+- 编译已通过（附运行链接），真机未验证。
+- 编译运行：https://github.com/z1859741z-stack/mail-ios/actions/runs/47796772455/job/146552387089（build pass，8m6s）
+- 第一次 CI 没跑起来：macOS runner 容量不足，15 分钟没拿到 runner 就失败了（不是代码问题）；用一个空提交重新触发后通过。
+- 已实测：无（本机 Linux，无 Xcode；Swift 代码本地无法编译，编译验证只以 PR 的 GitHub Actions 结果为准）。
+- 未验证（须真机）：同步成功后界面能看到上次同步时间；同步失败时时间不变；一次都没同步过时不显示；演示模式也显示。
