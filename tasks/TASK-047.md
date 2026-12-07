@@ -26,7 +26,7 @@ status: review
 - `Core/Mail/SwiftMailProvider.swift`：`fetchMessageDetail(info:)` 里从 `info.additionalFields["list-unsubscribe"]` 取原始值传进 `MessageDetail`。没为这一个头多发请求：详情用的 `MessageInfo` 是列表拉取（`.slim` + `headerFields`，含 List-Unsubscribe）或 `resolveInfo` 补取时已取到的信头；App 重启后字典为空走 `resolveInfo` 也一样带这三个头，标记不会丢。
 - `Features/Message/MessageDetailView.swift`：详情页头部下方、正文上方加「取消订阅」入口（`bell.slash` 图标 + 文字），只在解析出退订目标时显示，不挡顶栏和底部胶囊。解析 `List-Unsubscribe` 的 `<uri>` 列表（RFC 8058）：http(s) 目标用系统浏览器（Safari）打开，不走 App 内 WebView、不发凭据；mailto 目标跳写信页预填收件人（`?subject=` 有就预填主题），复用 TASK-031 预填，不自动发送。两个目标都有时优先网页链接（一键退订的常规做法）；都解析不出不显示入口。
 
-怎么验证的：编译已通过：PR #45 的 GitHub Actions 运行 https://github.com/z1859741z-stack/mail-ios/actions/runs/47770549158（结论 success）。本机 Linux 无 Xcode，无法本地编译。
+怎么验证的：编译已通过：PR #45 的 GitHub Actions 运行 https://github.com/z1859741z-stack/mail-ios/actions/runs/47772511800（结论 success）。本机 Linux 无 Xcode，无法本地编译。
 已实测：无（本机无 Xcode/模拟器）。
 未验证：真机效果——带 List-Unsubscribe 头的订阅邮件详情页有没有退订入口、点后是不是按目标类型走写信预填或系统浏览器、没有该头的邮件外观是否不变；须 Hark 或伊森真机核实。mailto 的 `?subject=` 解析、双目标优先网页链接这两点也没真机验过。
 实现说明：演示模式走 `plainOnly`，`listUnsubscribe` 为 nil，不显示入口、不发起任何网络请求；`mailto:` 地址为空或不含 `@` 时当解析失败，不显示入口。
