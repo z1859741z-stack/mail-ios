@@ -1,4 +1,4 @@
-status: review
+status: done
 
 # TASK-028 发完的邮件同步到服务器已发送文件夹
 
