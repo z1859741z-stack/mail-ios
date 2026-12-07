@@ -1,4 +1,4 @@
-status: todo
+status: review
 
 # TASK-065 收件箱按 v2 稿（Main + Swipe）
 
@@ -15,3 +15,33 @@ status: todo
 
 ## 验收
 - 模拟器截图和对应 .dc.html 摆在一起看，布局、颜色、字号一致（浅色+深色）。
+
+## 汇报
+
+给 Hark：
+1. ipa.yml 的 R13 拦截改写了：v2 头部不再有行高会变的条件控件（分类切换、仅看未读、全部标为已读按钮、上次同步全拿掉了），headerRowID 机制随之去掉，等价改写为「InboxView 必须含『全部标为已读』」字符串检查，`.clipped()` 禁令保留。PR #60 请你审后合并，我不自合。
+2. 问候第二行数字口径：按稿子示例 2 / 4 理解为「未读来信 N / 未读订阅 M」（旧版是来信总数 / 未读总数）；口径若不对请定，我再改。
+3. 左滑按钮文字颜色：稿子里星标 / 稍后是深色字（#1D1606 / #0F2219），但 swipeActions 的按钮文字颜色是系统定的、API 改不了，只能做到底色按稿（星标 #D9A441 / 稍后 #6E9A82 / 删除 #CF3F39）；要深色字得自绘左滑，是否值得请定。
+4. 行里「稍后回来」小标签：稿子 Main 屏有一行带这个标签，但模型暂无「稍后回流」字段；等 TASK-067 的稍后回流数据再接，本轮没加。
+
+改了哪些文件：
+- Features/Inbox/InboxView.swift：顶栏（设置蓝渐变笑脸圆钮 36、「全部」胶囊菜单、写信玻璃圆钮 36）、问候两行（14.5pt + 小色点，演示模式名字用虚构名阿远）、分组标题（12.5 弱化灰、左右 24、上 16 下 2）、列表行（头像 26、发件人 14 半粗、日期 12 弱化灰、主题 14 已读次要色/未读主色半粗；去掉摘要行、未读圆点、仅看未读、上次同步、分类分段切换）、「全部」胶囊菜单三组（账号 / 分类：全部·来信·订阅 / 单独一组「全部标为已读」，有未读才可点，点后轻触反馈 + 5 秒撤销提示条）、左滑三键底色按 Swipe 稿（删除红改 #CF3F39）、稍后提示条按 Swipe 稿样式（玻璃圆角条 + 时钟图标 + 撤销）、收件箱背景改 v2 顶部渐变（#DDE2EB → #EEF0F5 → 白，深色同款三段；其他 Tab 仍用光斑背景，各自任务再改）、去掉 headerRowID（`.id(headerRowID)` 一并去掉）、搜索 Tab 的胶囊仍只有账号组。
+- Core/UI/Theme.swift：弱化灰改 #686C73 / 深 #8A8E94；已读标题改 #4B4F55 / 深 #B4B7BC；删除红改 #CF3F39；新增 v2Top1 / v2Top2 / v2Background、chipBackground、v2Accent（#2460C4 / 深 #7FB0F5）、设置圆钮渐变三色 + 笑脸描边 #1E3A64、问候四色小圆点、snoozeToastIcon #4F7C64。
+- .github/workflows/ipa.yml：R13 检查由 headerRowID 改为「全部标为已读」字符串拦截。
+- docs/REGRESSIONS.md：R13 防线同步改写。
+- 下一个任务不用新起草：TASK-066~068 已是 Hark 起草好的 todo。
+
+实现取舍：
+- 顶栏外观三态切换按钮去掉了：外观三段切换按稿子挪到设置页，TASK-068 做。
+- MailCategory / repliedAddresses 不再用于收件箱筛选：分类逻辑本身留在 MessageClassification.swift 没删，只是不再挂在收件箱上；来信/订阅筛选直接按 isSubscription 分。
+- 行样式是共用的 rowContent：稍后/星标/已处理/搜索 Tab 的行也一起变成 v2 样式（26 头像、无摘要行），和各屏 v2 稿的行一致。
+- 底栏已是原生 TabView 4 个 + Tab(role: .search)，带 .badge 和滚动收起，符合任务第 6 项，没动。
+- `store.lastSyncAt` 的显示从收件箱头部拿掉，数据还在 MailStore 里，TASK-068 在设置页账号行下方小字接回去（lastSyncText  helper 随之删了）。
+
+对照 docs/REGRESSIONS.md 自查：R1 图标、R2 开屏、R3 显示名、R4 自绘底栏、R5 最低版本、R6 演示模式、R7 问候时段、R8 海鸥压字、R9 账号平铺、R10 开屏挡点击、R11 126/yeah.net 分流、R12 uid 入口都没动；R13 见上面（headerRowID 去掉、入口字符串拦截接上，`.clipped()` 没加）；R14 版号没动（出包时 Hark 改）。
+
+怎么验证的：
+- 编译已通过（附运行链接），真机未验证。
+- 编译运行：https://github.com/z1859741z-stack/mail-ios/actions/runs/47822848824/job/146641510904（build pass，8m5s）
+- 已实测：无（本机 Linux，无 Xcode；Swift 代码本地无法编译，编译验证只以 PR 的 GitHub Actions 结果为准）。
+- 未验证（须真机 / 模拟器）：模拟器截图和 Main.dc.html / Swipe.dc.html 对照（浅色+深色，布局、颜色、字号）——本机做不了，等 Hark 在 Mac 上补或伊森真机看；顶栏三件套、问候两行、分组标题、行样式、胶囊菜单三组、全部标为已读及撤销、左滑三键及稍后提示条、底栏角标与滚动收起、下拉刷新与开屏淡出是否都正常。

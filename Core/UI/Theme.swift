@@ -44,6 +44,10 @@ extension Color {
     static let readTitle = dynamic(light: rgb(75, 79, 85), dark: rgb(180, 183, 188))
 
     /// v2 底色（Main / Detail / Compose 稿 --bg）：浅白 / 深 #0E1013。
+    /// v2 收件箱顶部渐变（Main 稿）：浅 #DDE2EB → #EEF0F5 → 白；
+    /// 深 #23272F → #16191E → #0E1013。
+    static let v2Top1 = dynamic(light: rgb(221, 226, 235), dark: rgb(35, 39, 47))
+    static let v2Top2 = dynamic(light: rgb(238, 240, 245), dark: rgb(22, 25, 30))
     static let v2Background = dynamic(light: rgb(255, 255, 255), dark: rgb(14, 16, 19))
 
     /// 胶囊底（v2 稿 --chip）：浅 rgba(60,70,95,.09) / 深 白 10%。
@@ -59,6 +63,26 @@ extension Color {
     static let imageCardTop = rgb(31, 58, 95)
     static let imageCardMid = rgb(60, 110, 143)
     static let imageCardBottom = rgb(157, 191, 203)
+
+    /// v2 强调蓝（Swipe 稿 --accent）：浅 #2460C4 / 深 #7FB0F5。
+    static let v2Accent = dynamic(light: rgb(36, 96, 196), dark: rgb(127, 176, 245))
+
+    /// 设置圆钮蓝渐变（Main 稿）：#CFE6FA → #7DB0E6 → #5E94D6。
+    static let settingsGradientTop = rgb(207, 230, 250)
+    static let settingsGradientMid = rgb(125, 176, 230)
+    static let settingsGradientBottom = rgb(94, 148, 214)
+    /// 设置圆钮笑脸描边（Main 稿）：#1E3A64。
+    static let settingsFace = rgb(30, 58, 100)
+
+    /// 问候区小色点（Main 稿）：粉 #C9788B / 绿 #7C8A5E /
+    /// 橙 #D08A52 / 蓝 #5A7BA3。
+    static let greetingDotPink = rgb(201, 120, 139)
+    static let greetingDotGreen = rgb(124, 138, 94)
+    static let greetingDotOrange = rgb(208, 138, 82)
+    static let greetingDotBlue = rgb(90, 123, 163)
+
+    /// 稍后提示条时钟图标（Swipe 稿）：#4F7C64。
+    static let snoozeToastIcon = rgb(79, 124, 100)
 
     /// 搜索高亮（TASK-050）：搜索结果里命中词的强调色；系统强调蓝，
     /// 深浅自适应，只改颜色 + 半粗，不用底色，不跳。
@@ -79,8 +103,9 @@ extension Color {
         dark: Color(red: 0.56, green: 0.72, blue: 0.63)
     )
 
-    /// 删除红：浅深同色 #E2554F。
-    static let deleteRed = Color(red: 0.89, green: 0.33, blue: 0.31)
+    /// 删除红：浅深同色 #CF3F39（v2 稿 Swipe 左滑删除底色，
+    /// TASK-065：旧 #E2554F）。
+    static let deleteRed = Color(red: 0.81, green: 0.25, blue: 0.22)
 
     /// 未读角标：浅深同色 #E2554F（与删除红同值，语义分开）。
     static let unreadBadge = Color(red: 0.89, green: 0.33, blue: 0.31)

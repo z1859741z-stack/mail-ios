@@ -20,16 +20,12 @@ struct InboxView: View {
     @AppStorage("displayName") private var displayName = "伊森"
     /// 演示模式（TASK-017）：开着时问候不用真名，顶栏账号筛显示虚构账号。
     @AppStorage("demoMode") private var demoMode = true
-    /// 外观（TASK-038）：与设置页同一份 @AppStorage，顶栏按钮切三态。
-    @AppStorage("appearance") private var appearance = AppAppearance.system
     @Namespace private var zoomNamespace
 
     @State private var selectedAccountId: UUID?
-    /// 分类筛选（TASK-010）：人 / 通知 / 推广 / 全部，默认全部。
-    @State private var selectedCategory: MailCategory = .all
-    /// 仅看未读（TASK-030）：默认关；开着时收件箱列表只显示未读邮件，
-    /// 与账号筛选、分类筛选叠加生效。
-    @State private var showUnreadOnly = false
+    /// 收件箱筛选（TASK-065，v2）：全部 / 来信 / 订阅；进顶栏
+    /// 「全部」胶囊菜单，替代旧的人 / 通知 / 推广分段切换。
+    @State private var inboxFilter: InboxFilter = .all
     @State private var selectedTab: MainTab = .inbox
     @State private var selectedMessage: MailMessage?
     @State private var showCompose = false
@@ -39,6 +35,9 @@ struct InboxView: View {
     @State private var showDeferSheet = false
     /// 稍后 toast：刚稍后的邮件 + 时间，5 秒内可撤销（TASK-025）。
     @State private var snoozeToast: (message: MailMessage, until: Date)?
+    /// 全部标为已读撤销（TASK-065，v2）：刚标已读的那批邮件，5 秒内
+    /// 点撤销可逐封标回未读；为空时不显示提示条。
+    @State private var markAllReadUndo: [MailMessage]?
     /// 搜索框输入（TASK-011）：绑 .searchable；真正用来过滤的是
     /// 下面的防抖后文本，正在输入时不反复算结果。
     @State private var searchText = ""
@@ -64,30 +63,14 @@ struct InboxView: View {
             .sorted { $0.date > $1.date }
     }
 
-    /// 已回复过的地址（TASK-010）：已发送记录的收件人，小写去重。
-    /// 通讯录暂无数据源，用它代替「发件人在通讯录/已回复过」里的
-    /// 后半句；没发过邮件时为空集，不影响默认分类。
-    private var repliedAddresses: Set<String> {
-        Set(store.sentMessages.flatMap { sent in
-            sent.toAddresses.split(separator: "、").map {
-                $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            }
-        })
-    }
-
-    /// 按分类筛过的邮件（TASK-010）：「全部」不过滤；其余只留
-    /// 该分类的。只影响列表显示，不动缓存和同步。
-    private var categoryMessages: [MailMessage] {
-        guard selectedCategory != .all else { return accountMessages }
-        let replied = repliedAddresses
-        return accountMessages.filter { $0.category(repliedAddresses: replied) == selectedCategory }
-    }
-
-    /// 仅看未读再筛一层（TASK-030）：开着时只留未读；关着时不过滤。
-    /// 账号筛选（accountMessages）→ 分类筛选 → 仅看未读，三层叠加。
+    /// 按筛选筛过的邮件（TASK-065，v2）：「全部」不过滤；「来信」
+    /// 只留非订阅，「订阅」只留订阅。只影响列表显示，不动缓存和同步。
     private var visibleMessages: [MailMessage] {
-        guard showUnreadOnly else { return categoryMessages }
-        return categoryMessages.filter { !$0.isRead }
+        switch inboxFilter {
+        case .all: return accountMessages
+        case .personal: return accountMessages.filter { !$0.isSubscription }
+        case .subscription: return accountMessages.filter(\.isSubscription)
+        }
     }
 
     /// 来信：真人发的（非订阅）。稍后和已完成的邮件不在收件箱里（SPEC：
@@ -105,8 +88,18 @@ struct InboxView: View {
         accountMessages.filter { !$0.isRead && $0.snoozedUntil == nil }.count
     }
 
+    /// 问候第二行数字（TASK-065，v2 稿示例 2 / 4 的口径：未读来信 /
+    /// 未读订阅；见汇报问 Hark）：来信组未读数、订阅组未读数。
+    private var unreadPersonalCount: Int {
+        personalMessages.filter { !$0.isRead }.count
+    }
+
+    private var unreadSubscriptionCount: Int {
+        subscriptionMessages.filter { !$0.isRead }.count
+    }
+
     /// 当前收件箱列表里可见的未读（TASK-053）：来信 + 订阅两组；
-    /// 账号筛选、分类筛选、仅看未读三层都已叠加；已稍后/已完成的
+    /// 账号筛选、收件箱筛选两层都已叠加；已稍后/已完成的
     /// 本来就不在列表里，不会被误标。
     private var visibleUnreadMessages: [MailMessage] {
         (personalMessages + subscriptionMessages).filter { !$0.isRead }
@@ -218,26 +211,16 @@ struct InboxView: View {
         headerOffset >= 0 ? 1 : max(0, 1 + Double(headerOffset) / 120)
     }
 
-    /// headerRow 的身份（R13）：行高受这三个状态影响——收件箱从空到有
-    /// （同步完成）、上次同步时间出现、全部标为已读按钮出现/消失。
-    /// List（UITableView）会缓存行高，内容变高后不一定重测，底下的控件
-    /// 会被裁掉；身份一变就当成新行重建、重测。只在状态翻转时变一次，
-    /// 平时不抖。真机验证时看：同步完成后分类切换、仅看未读、全部标为
-    /// 已读、上次同步是不是都出现了，行高有没有闪一下。
-    private var headerRowID: String {
-        "\(store.messages.isEmpty)-\(store.lastSyncAt != nil)-\(visibleUnreadMessages.isEmpty)"
-    }
-
     // MARK: - 主体
 
     var body: some View {
         TabView(selection: $selectedTab) {
             Tab("收件箱", systemImage: "envelope", value: MainTab.inbox) {
-                tabRoot { inboxList }
+                tabRoot(background: inboxBackground) { inboxList }
             }
             .badge(unreadCount)
             Tab("稍后", systemImage: "clock", value: .deferred) {
-                tabRoot {
+                tabRoot(background: backgroundGradient) {
                     simpleList(
                         title: "稍后", messages: deferredMessages,
                         emptyIcon: "clock", emptyTitle: "没有稍后的邮件",
@@ -247,7 +230,7 @@ struct InboxView: View {
                 }
             }
             Tab("星标", systemImage: "star", value: .starred) {
-                tabRoot {
+                tabRoot(background: backgroundGradient) {
                     simpleList(
                         title: "星标", messages: starredMessages,
                         emptyIcon: "star", emptyTitle: "还没有星标邮件",
@@ -257,7 +240,7 @@ struct InboxView: View {
                 }
             }
             Tab("已处理", systemImage: "checkmark.square", value: .done) {
-                tabRoot {
+                tabRoot(background: backgroundGradient) {
                     simpleList(
                         title: "已处理", messages: doneMessages,
                         emptyIcon: "checkmark.square", emptyTitle: "还没有已处理的邮件",
@@ -267,7 +250,7 @@ struct InboxView: View {
                 }
             }
             Tab(value: .search, role: .search) {
-                tabRoot { searchList }
+                tabRoot(background: backgroundGradient) { searchList }
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -325,12 +308,17 @@ struct InboxView: View {
         store.pendingDeepLinkMessageId = nil
     }
 
-    /// 一个 Tab 的根：背景光斑 + NavigationStack，详情用 zoom 过渡。
+    /// 一个 Tab 的根：背景 + NavigationStack，详情用 zoom 过渡。
     /// 每个 Tab 各自一个 NavigationStack，点行进详情才不会串 Tab。
-    private func tabRoot<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+    /// 背景由调用方定：收件箱用 v2 顶部渐变（TASK-065），其他 Tab
+    /// 仍用光斑背景（各自任务按 v2 稿再改）。
+    private func tabRoot<Content: View, Background: View>(
+        background: Background,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
         NavigationStack {
             ZStack {
-                backgroundGradient
+                background
                 content()
             }
             .navigationDestination(item: $selectedMessage) { message in
@@ -348,19 +336,34 @@ struct InboxView: View {
         ThemeBackgroundSpots()
     }
 
+    /// 收件箱背景（TASK-065，v2 Main 稿）：顶部 #DDE2EB → #EEF0F5
+    /// （15%）→ 白（38% 起到底），深色同款三段；无彩色光斑。
+    private var inboxBackground: some View {
+        LinearGradient(
+            stops: [
+                .init(color: Color.v2Top1, location: 0),
+                .init(color: Color.v2Top2, location: 0.15),
+                .init(color: Color.v2Background, location: 0.38),
+                .init(color: Color.v2Background, location: 1),
+            ],
+            startPoint: .top, endPoint: .bottom
+        )
+        .ignoresSafeArea()
+    }
+
     // MARK: - 收件箱列表
 
     private var inboxList: some View {
         List {
             headerRow
             if !personalMessages.isEmpty {
-                sectionTitleRow("来信 \(personalMessages.count)")
+                sectionTitleRow("来信", count: personalMessages.count)
                 ForEach(Array(personalMessages.enumerated()), id: \.element.id) { index, message in
                     messageRow(message, index: index)
                 }
             }
             if !subscriptionMessages.isEmpty {
-                sectionTitleRow("订阅 \(subscriptionMessages.count)")
+                sectionTitleRow("订阅", count: subscriptionMessages.count)
                 ForEach(Array(subscriptionMessages.enumerated()), id: \.element.id) { index, message in
                     messageRow(message, index: index)
                 }
@@ -373,20 +376,13 @@ struct InboxView: View {
                     icon: "tray", title: "收件箱是空的",
                     subtitle: "新邮件到了会显示在这里"
                 )
-            } else if showUnreadOnly,
+            } else if inboxFilter != .all,
                       personalMessages.isEmpty && subscriptionMessages.isEmpty {
-                // 仅看未读开着但没有未读（TASK-030）：中文空状态。
-                EmptyStateView(
-                    icon: "tray", title: "没有未读邮件",
-                    subtitle: "关掉「仅看未读」就能看到全部邮件"
-                )
-            } else if selectedCategory != .all,
-                      personalMessages.isEmpty && subscriptionMessages.isEmpty {
-                // 选了分类但该分类下没邮件（TASK-010）：中文空状态。
+                // 选了筛选但该组下没邮件（TASK-065，v2）：中文空状态。
                 // 全部是已稍后/已完成的邮件时不在这里（仍按老样子不显示）。
                 EmptyStateView(
-                    icon: "tray", title: "这个分类下没有邮件",
-                    subtitle: "换个分类，或选「全部」看看"
+                    icon: "tray", title: inboxFilter == .personal ? "来信里没有邮件" : "订阅里没有邮件",
+                    subtitle: "换个筛选，或选「全部」看看"
                 )
             }
         }
@@ -408,6 +404,9 @@ struct InboxView: View {
 
     /// 顶栏 + 海鸥 + 问候区：是列表的第一行，随列表滚动。
     /// 海鸥只在顶栏上方的空白条里飞（R8：不压文字）。
+    /// v2（TASK-065）：头里只剩顶栏和问候两行；分类筛选和
+    /// 「全部标为已读」收进「全部」胶囊菜单，仅看未读、上次同步
+    /// 按稿子去掉（上次同步挪到设置页账号行下，TASK-068）。
     private var headerRow: some View {
         VStack(alignment: .leading, spacing: 0) {
             SeagullSkyView()
@@ -415,55 +414,6 @@ struct InboxView: View {
             VStack(alignment: .leading, spacing: 14) {
                 topBar
                 greeting
-                categoryPicker
-                // 仅看未读（TASK-030）：分类切换下面，默认关；与账号筛选、
-                // 分类筛选叠加生效，只影响收件箱列表显示。
-                // 全部标为已读（TASK-053）：同一行右侧；当前列表没有未读时
-                // 不显示。样式和顶栏账号胶囊一致（Capsule + 10% 主色填充），
-                // 不新加玻璃层（TASK-036 玻璃清单）。
-                HStack {
-                    Toggle("仅看未读", isOn: $showUnreadOnly)
-                    Spacer()
-                    if !visibleUnreadMessages.isEmpty {
-                        Button {
-                            markAllRead()
-                        } label: {
-                            HStack(spacing: 4) {
-                                if isMarkingAllRead {
-                                    ProgressView()
-                                        .controlSize(.small)
-                                } else {
-                                    Image(systemName: "envelope.open")
-                                }
-                                Text("全部标为已读")
-                                    .font(.subheadline)
-                                    .fontWeight(.semibold)
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background {
-                                Capsule().fill(Color.primary.opacity(0.10))
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.primary)
-                        .disabled(isMarkingAllRead)
-                        .accessibilityLabel("全部标为已读，共 \(visibleUnreadMessages.count) 封未读")
-                    }
-                }
-                .padding(.horizontal, 16)
-                // 上次同步时间（TASK-054）：只在同步成功过时显示；失败不更新，
-                // 仍显示上一次成功的时间。TimelineView 每 60 秒重算一次相对时间，
-                // 「刚刚同步」不会一直挂着。演示模式也显示（演示同步也记时间）。
-                if let lastSyncAt = store.lastSyncAt {
-                    TimelineView(.periodic(from: .now, by: 60)) { context in
-                        Text(Self.lastSyncText(since: lastSyncAt, now: context.date))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
             }
             // 顶栏 + 问候区入场（TASK-019）：开屏退场后 0.06 秒淡入上移。
             .entranceAppear(appeared: entranceAppeared, delay: 0.06)
@@ -482,9 +432,6 @@ struct InboxView: View {
             }
         )
         .opacity(headerOpacity)
-        // R13：行高影响状态一变就重建重测（见 headerRowID），防 List
-        // 缓存的旧行高把新增的控件裁掉。
-        .id(headerRowID)
     }
 
     /// 下拉刷新指示：小海鸥 + 细字，拉过阈值变「松开刷新」。
@@ -542,88 +489,114 @@ struct InboxView: View {
 
     // MARK: - 顶栏 / 问候区
 
+    /// 顶栏（TASK-065，v2 Main 稿）：左 设置蓝渐变笑脸圆钮、
+    /// 「全部」胶囊菜单、右 写信玻璃圆钮；左右边距 24。
     private var topBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             Button {
                 showSettings = true
             } label: {
-                Text(String(displayName.prefix(1)))
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 38, height: 38)
-                    .adaptiveGlass(in: Circle())
+                SmileyFaceShape()
+                    .stroke(Color.settingsFace, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                    .frame(width: 19, height: 19)
+                    .frame(width: 36, height: 36)
+                    .background {
+                        Circle().fill(
+                            RadialGradient(
+                                colors: [Color.settingsGradientTop, Color.settingsGradientMid, Color.settingsGradientBottom],
+                                center: .init(x: 0.35, y: 0.3), startRadius: 0, endRadius: 36
+                            )
+                        )
+                    }
+                    .shadow(color: Color(red: 80 / 255, green: 130 / 255, blue: 200 / 255, opacity: 0.35), radius: 10, x: 0, y: 2)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("设置")
 
-            accountFilterMenu
+            accountFilterMenu(showInboxSections: true)
 
             Spacer()
-
-            // 深浅色切换（TASK-038）：跟随系统 → 浅色 → 深色 → 跟随系统
-            // 循环；图标跟当前状态走，与写信按钮同一样式（40 圆、玻璃底）。
-            Button {
-                switch appearance {
-                case .system: appearance = .light
-                case .light: appearance = .dark
-                case .dark: appearance = .system
-                }
-            } label: {
-                Image(systemName: appearanceIcon)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .frame(width: 38, height: 38)
-                    .adaptiveGlass(in: Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("切换外观（当前：\(appearance.title)）")
 
             Button {
                 showCompose = true
             } label: {
                 Image(systemName: "square.and.pencil")
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.system(size: 18, weight: .medium))
                     .foregroundStyle(.primary)
-                    .frame(width: 38, height: 38)
+                    .frame(width: 36, height: 36)
                     .adaptiveGlass(in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("写信")
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 24)
     }
 
-    /// 深浅色切换按钮图标（TASK-038）：三态一眼能分清。
-    private var appearanceIcon: String {
-        switch appearance {
-        case .system: return "circle.lefthalf.filled"
-        case .light: return "sun.max.fill"
-        case .dark: return "moon.fill"
+    /// 笑脸（v2 设置圆钮里的图标，按 Main 稿的 SVG 路径画，24×24）。
+    private struct SmileyFaceShape: Shape {
+        func path(in rect: CGRect) -> Path {
+            let s = rect.width / 24
+            func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * s, y: y * s) }
+            var path = Path()
+            path.move(to: p(8.5, 9.5))
+            path.addLine(to: p(8.5, 11))
+            path.move(to: p(15.5, 9.5))
+            path.addLine(to: p(15.5, 11))
+            path.move(to: p(8.5, 14.5))
+            path.addCurve(to: p(15.5, 14.5), control1: p(10.3, 16.3), control2: p(13.7, 16.3))
+            return path
         }
     }
 
     /// 账号筛选胶囊（TASK-014，R9；TASK-029 复用到搜索 Tab）：
     /// 顶栏只放一个胶囊，点开菜单选账号，不再平铺「QQ」等各账号。
     /// 收件箱和搜索共用同一个 selectedAccountId，选了账号两边一起筛。
-    private var accountFilterMenu: some View {
+    /// v2（TASK-065，HARK-NOTES 第 1 条）：收件箱的菜单另有两组——
+    /// 分类筛选（全部 / 来信 / 订阅）和单独一组的「全部标为已读」
+    /// （有未读才可点；点后未读全清、底栏角标归零、给撤销提示条）。
+    /// 搜索 Tab 只用账号组（TASK-067 再按 Search 稿重做搜索）。
+    private func accountFilterMenu(showInboxSections: Bool = false) -> some View {
         Menu {
-            Picker("账号", selection: $selectedAccountId) {
-                Text("全部").tag(nil as UUID?)
-                ForEach(store.displayAccounts) { account in
-                    Text(shortName(for: account)).tag(account.id as UUID?)
+            Section("账号") {
+                Picker("账号", selection: $selectedAccountId) {
+                    Text("全部").tag(nil as UUID?)
+                    ForEach(store.displayAccounts) { account in
+                        Text(shortName(for: account)).tag(account.id as UUID?)
+                    }
+                }
+            }
+            if showInboxSections {
+                Section("分类") {
+                    Picker("分类", selection: $inboxFilter) {
+                        ForEach(InboxFilter.allCases) { filter in
+                            Text(filter.title).tag(filter)
+                        }
+                    }
+                }
+                Section {
+                    Button {
+                        markAllRead()
+                    } label: {
+                        Label("全部标为已读", systemImage: "envelope.open")
+                    }
+                    .disabled(visibleUnreadMessages.isEmpty || isMarkingAllRead)
                 }
             }
         } label: {
-            HStack(spacing: 4) {
-                Circle().fill(selectedAccountColor).frame(width: 8, height: 8)
+            HStack(spacing: 5) {
+                Image(systemName: "envelope")
+                    .font(.system(size: 16))
+                    .foregroundStyle(Color.readTitle)
                 Text(selectedAccountLabel)
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
+                    .font(.system(size: 12.5, weight: .medium))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Color.readTitle)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background {
-                Capsule().fill(Color.primary.opacity(0.10))
+                Capsule().fill(Color.chipBackground)
             }
         }
         .buttonStyle(.plain)
@@ -639,15 +612,6 @@ struct InboxView: View {
         return shortName(for: account)
     }
 
-    /// 当前选中的账号在胶囊里显示的小色点颜色。
-    private var selectedAccountColor: Color {
-        guard let id = selectedAccountId,
-              let account = store.displayAccounts.first(where: { $0.id == id }) else {
-            return .primary
-        }
-        return account.color
-    }
-
     private func shortName(for account: Account) -> String {
         // 演示模式：虚构账号直接显示虚构名，不显示 QQ / Gmail 这类真实品牌。
         if demoMode { return account.displayName }
@@ -659,35 +623,72 @@ struct InboxView: View {
         }
     }
 
+    /// 问候区（TASK-065，v2 Main 稿）：两行，14.5pt，行距 5。
+    /// 第一行：时段问候 + 蓝渐变小圆点 + 名字（演示模式用虚构名
+    /// 阿远，真名不进演示数据）；第二行：你有 [粉点] N 封来信
+    /// 和 [绿橙蓝三点] M 封待读，数字是未读来信 / 未读订阅数。
     private var greeting: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(demoMode ? "你好。" : "\(greetingWord)，\(displayName)。")
-                .font(.title3)
-                .fontWeight(.semibold)
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 4) {
+                Text("\(greetingWord)，")
+                    .font(.system(size: 14.5))
+                    .foregroundStyle(Color.readTitle)
+                blueGradientDot
+                Text("\(greetingName)。")
+                    .font(.system(size: 14.5, weight: .medium))
+                    .foregroundStyle(Color.primaryText)
+            }
             HStack(spacing: 4) {
                 Text("你有")
-                overlappingAvatars(for: personalMessages.filter { !$0.isRead })
-                Text("\(personalMessages.count) 封来信")
-                Text("和")
-                overlappingAvatars(for: accountMessages.filter { !$0.isRead })
-                Text("\(unreadCount) 封待读。")
+                    .font(.system(size: 14.5))
+                    .foregroundStyle(Color.readTitle)
+                dot(Color.greetingDotPink)
+                Text("\(unreadPersonalCount)")
+                    .font(.system(size: 14.5, weight: .medium))
+                    .foregroundStyle(Color.primaryText)
+                Text("封来信 和")
+                    .font(.system(size: 14.5))
+                    .foregroundStyle(Color.readTitle)
+                HStack(spacing: -3) {
+                    dot(Color.greetingDotGreen)
+                    dot(Color.greetingDotOrange)
+                    dot(Color.greetingDotBlue)
+                }
+                Text("\(unreadSubscriptionCount)")
+                    .font(.system(size: 14.5, weight: .medium))
+                    .foregroundStyle(Color.primaryText)
+                Text("封待读。")
+                    .font(.system(size: 14.5))
+                    .foregroundStyle(Color.readTitle)
             }
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 24)
+        .padding(.top, 6)
     }
 
-    /// 分类切换（TASK-010）：人 / 通知 / 推广 / 全部，默认全部。
-    /// 在问候区下面，收件箱顶部；只影响列表显示。
-    private var categoryPicker: some View {
-        Picker("分类", selection: $selectedCategory) {
-            ForEach(MailCategory.allCases) { category in
-                Text(category.title).tag(category)
-            }
-        }
-        .pickerStyle(.segmented)
-        .padding(.horizontal, 16)
+    /// 问候用的名字：演示模式用虚构名阿远（稿子里的人名只用于
+    /// 演示数据），真机真账号时用用户自己设的显示名。
+    private var greetingName: String {
+        demoMode ? "阿远" : displayName
+    }
+
+    /// 问候区小色点（Main 稿 .mini）：17 圆。
+    private func dot(_ color: Color) -> some View {
+        Circle()
+            .fill(color)
+            .frame(width: 17, height: 17)
+    }
+
+    /// 问候区蓝渐变小圆点（Main 稿第一行名字前的点，和设置圆钮同款渐变）。
+    private var blueGradientDot: some View {
+        Circle()
+            .fill(
+                RadialGradient(
+                    colors: [Color.settingsGradientTop, Color.settingsGradientMid, Color.settingsGradientBottom],
+                    center: .init(x: 0.35, y: 0.3), startRadius: 0, endRadius: 17
+                )
+            )
+            .frame(width: 17, height: 17)
     }
 
     /// 问候语按本地时间分段（TASK-014，R7：凌晨 2 点显示「早上好」是错的）。
@@ -702,27 +703,22 @@ struct InboxView: View {
         }
     }
 
-    /// 最多 3 个小圆头像叠放，带描边。
-    private func overlappingAvatars(for messages: [MailMessage]) -> some View {
-        HStack(spacing: -6) {
-            ForEach(Array(messages.prefix(3)), id: \.id) { message in
-                SenderAvatarView(email: message.senderAddress, name: message.senderName, size: 18)
-                    .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 1.5))
-            }
-        }
-    }
-
     // MARK: - 列表行
 
-    private func sectionTitleRow(_ title: String) -> some View {
-        Text(title)
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 10)
-            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 2, trailing: 16))
-            .listRowSeparator(.hidden)
-            .listRowBackground(Color.clear)
+    /// 分组标题（TASK-065，v2 Main 稿 .sec）：12.5 弱化灰，
+    /// 左右 24，上 16 下 2；数字与标题隔 5pt，同字重。
+    private func sectionTitleRow(_ title: String, count: Int) -> some View {
+        HStack(spacing: 5) {
+            Text(title)
+            Text("\(count)")
+        }
+        .font(.system(size: 12.5))
+        .foregroundStyle(Color.weakText)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 16)
+        .listRowInsets(EdgeInsets(top: 0, leading: 24, bottom: 2, trailing: 24))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
     }
 
     private enum RowSwipe {
@@ -747,12 +743,15 @@ struct InboxView: View {
         .contextMenu {
             rowContextMenu(for: message, swipeStyle: .inbox)
         }
-        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+        .listRowInsets(EdgeInsets(top: 9, leading: 24, bottom: 9, trailing: 24))
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
         // 左滑三键（TASK-014，SPEC）：星标 / 稍后 / 删除，不允许全滑触发。
         // 声明顺序：先声明的最靠右边缘（Apple 文档），
         // 这样视觉上从左到右是 星标 / 稍后 / 删除。
+        // 底色按 v2 Swipe 稿（星标 #D9A441 / 稍后 #6E9A82 / 删除 #CF3F39，
+        // 见 Theme 令牌）；左滑按钮文字颜色是系统定的，稿子里星标/稍后
+        // 的深色字在 swipeActions 里画不出来，见汇报。
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button {
                 deleteMessage(message)
@@ -842,53 +841,39 @@ struct InboxView: View {
         }
     }
 
+    /// 列表行内容（TASK-065，v2 Main 稿 .row）：头像 26 圆，
+    /// 发件人名 14 半粗、日期 12 弱化灰、主题 14（已读次要色、
+    /// 未读主色半粗）；没有摘要行，没有未读圆点（未读只看主题）。
+    /// 「稍后回来」小标签等 TASK-067 的稍后回流数据（模型暂无字段）。
     private func rowContent(_ message: MailMessage, highlight: String? = nil) -> some View {
         // 发件人名：为空时用地址兜底（同一行内，不另加地址行，TASK-055）。
         let senderDisplayName = message.senderName.isEmpty
             ? message.senderAddress : message.senderName
-        return HStack(alignment: .top, spacing: 12) {
-            SenderAvatarView(email: message.senderAddress, name: message.senderName, size: 44)
-            VStack(alignment: .leading, spacing: 3) {
+        return HStack(spacing: 12) {
+            SenderAvatarView(email: message.senderAddress, name: message.senderName, size: 26)
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
-                    // 未读小圆点（TASK-055）：只在未读时显示；SPEC 未读色
-                    // #E2554F，Theme 令牌 unreadBadge，深浅色都看得见。
-                    // R13：圆点没有文字基线，放在 .firstTextBaseline 的
-                    // HStack 里时垂直位置由系统兜底，容易被顶出/裁掉；
-                    // 显式把圆心定在文字基线上，位置不再靠猜。
-                    if !message.isRead {
-                        Circle()
-                            .fill(Color.unreadBadge)
-                            .frame(width: 8, height: 8)
-                            .alignmentGuide(.firstTextBaseline) { d in d.height / 2 }
-                    }
                     Self.highlighted(senderDisplayName, query: highlight)
-                        .font(.headline)
-                        .fontWeight(message.isRead ? .regular : .semibold)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.primaryText)
                         .lineLimit(1)
                     Spacer()
                     Text(Self.timeText(for: message.date))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.weakText)
                 }
                 // 主题为空显示「（无主题）」占位，占位不参与高亮。
                 Self.highlighted(
                     message.subject.isEmpty ? "（无主题）" : message.subject,
                     query: message.subject.isEmpty ? nil : highlight
                 )
-                    .font(.subheadline)
+                    .font(.system(size: 14))
                     .fontWeight(message.isRead ? .regular : .semibold)
+                    .foregroundStyle(message.isRead ? Color.readTitle : Color.primaryText)
                     .lineLimit(1)
-                // 摘要行（TASK-045）：SPEC「摘要 14 次要色」；没摘要不留空行。
-                if !message.snippet.isEmpty {
-                    Self.highlighted(message.snippet, query: highlight)
-                        .font(.system(size: 14))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 4)
     }
 
     /// 命中高亮（TASK-050）：把 text 里所有命中 query 的地方标成
@@ -924,24 +909,6 @@ struct InboxView: View {
             formatter.dateFormat = "MM-dd"
             return formatter.string(from: date)
         }
-    }
-
-    /// 上次同步时间文字（TASK-054）：1 分钟内「刚刚同步」，1 小时内
-    /// 「N 分钟前同步」，今天内「今天 HH:mm 同步」，昨天「昨天 HH:mm 同步」，
-    /// 更早「MM-dd HH:mm 同步」。
-    private static func lastSyncText(since date: Date, now: Date) -> String {
-        let seconds = now.timeIntervalSince(date)
-        if seconds < 60 { return "刚刚同步" }
-        if seconds < 3600 { return "\(Int(seconds / 60)) 分钟前同步" }
-        let timeFormatter = DateFormatter()
-        timeFormatter.dateFormat = "HH:mm"
-        let time = timeFormatter.string(from: date)
-        let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return "今天 \(time) 同步" }
-        if calendar.isDateInYesterday(date) { return "昨天 \(time) 同步" }
-        let dayFormatter = DateFormatter()
-        dayFormatter.dateFormat = "MM-dd"
-        return "\(dayFormatter.string(from: date)) \(time) 同步"
     }
 
     /// 完成 = 标已读 + 记进已处理 Tab + 后台归档到服务器
@@ -1003,11 +970,12 @@ struct InboxView: View {
     }
 
     /// 全部标为已读（TASK-053）：只标当前列表可见的未读（`visibleUnreadMessages`，
-    /// 账号/分类/仅看未读三层筛选都已叠加）；逐封走现有 `markRead`
+    /// 账号/收件箱筛选两层都已叠加）；逐封走现有 `markRead`
     /// （内存 + 缓存立即改，服务器同步失败进待同步队列，离线不报错）。
-    /// 每标一封让出一次主线程，行上未读点随标随消；失败的单封不拦整批。
-    /// 注意：`markRead` 本身不抛错，失败只进待同步队列，调用层拿不到
-    /// 单封失败数，所以汇报里没有失败数（见汇报）。
+    /// 每标一封让出一次主线程，行上未读随标随消；失败的单封不拦整批。
+    /// v2（TASK-065，HARK-NOTES 第 1 条）：点后给轻触反馈和撤销提示条，
+    /// 5 秒内点撤销逐封标回未读。`markRead` 本身不抛错，失败只进
+    /// 待同步队列，调用层拿不到单封失败数，所以汇报里没有失败数。
     private func markAllRead() {
         let targets = visibleUnreadMessages
         guard !targets.isEmpty, !isMarkingAllRead else { return }
@@ -1019,6 +987,12 @@ struct InboxView: View {
                 await Task.yield()
             }
             isMarkingAllRead = false
+            markAllReadUndo = targets
+            try? await Task.sleep(for: .seconds(5))
+            // 期间又标过一批就别清新的（按 id 比对）。
+            if markAllReadUndo?.map(\.id) == targets.map(\.id) {
+                markAllReadUndo = nil
+            }
         }
     }
 
@@ -1068,14 +1042,17 @@ struct InboxView: View {
                 .adaptiveGlass(in: Capsule())
                 .padding(.bottom, 96)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
-        } else if let toast = snoozeToast {
-            // 稍后 toast（TASK-025）：「已稍后至 X · 撤销」，5 秒自动消失。
+        } else if let undoMessages = markAllReadUndo {
+            // 全部标为已读撤销（TASK-065，v2）：「已全部标为已读 · 撤销」，
+            // 5 秒自动消失。
             HStack(spacing: 12) {
-                Text("已稍后至 \(Self.snoozeText(for: toast.until))")
+                Text("已全部标为已读")
                     .font(.subheadline)
                 Button("撤销") {
-                    store.cancelDefer(toast.message)
-                    snoozeToast = nil
+                    for message in undoMessages {
+                        store.markUnread(message)
+                    }
+                    markAllReadUndo = nil
                 }
                 .font(.subheadline)
                 .fontWeight(.semibold)
@@ -1084,6 +1061,36 @@ struct InboxView: View {
             .padding(.vertical, 10)
             .adaptiveGlass(in: Capsule())
             .padding(.bottom, 96)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        } else if let toast = snoozeToast {
+            // 稍后 toast（TASK-025，v2 Swipe 稿样式）：玻璃圆角条，
+            // 时钟图标 +「已稍后至 X」+ 撤销，5 秒自动消失。
+            HStack(spacing: 8) {
+                Image(systemName: "clock")
+                    .font(.system(size: 17))
+                    .foregroundStyle(Color.snoozeToastIcon)
+                Text("已稍后至 \(Self.snoozeText(for: toast.until))")
+                    .font(.system(size: 13, weight: .medium))
+                Spacer()
+                Button("撤销") {
+                    store.cancelDefer(toast.message)
+                    snoozeToast = nil
+                }
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Color.v2Accent)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 8)
+                .background {
+                    Capsule().fill(Color.chipBackground)
+                }
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 6)
+            .frame(height: 44)
+            .frame(maxWidth: .infinity)
+            .adaptiveGlass(in: RoundedRectangle(cornerRadius: 22))
+            .padding(.horizontal, 24)
+            .padding(.bottom, 92)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
@@ -1152,7 +1159,7 @@ struct InboxView: View {
         .contextMenu {
             rowContextMenu(for: message, swipeStyle: swipeStyle)
         }
-        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+        .listRowInsets(EdgeInsets(top: 9, leading: 24, bottom: 9, trailing: 24))
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
         // 左滑三键（TASK-014）：星标 / 稍后（稍后 Tab 里是取消稍后）/ 删除。
@@ -1232,7 +1239,7 @@ struct InboxView: View {
                 .listRowBackground(Color.clear)
             // 账号筛选（TASK-029）：复用收件箱顶栏的胶囊菜单，共用
             // selectedAccountId；只筛搜索结果，不触发 IMAP 拉取。
-            accountFilterMenu
+            accountFilterMenu()
                 .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 4, trailing: 16))
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
@@ -1277,6 +1284,24 @@ struct InboxView: View {
         }
         .onChange(of: debouncedSearchText) { _, _ in
             triggerServerSearch()
+        }
+    }
+}
+
+/// 收件箱筛选（TASK-065，v2）：全部 / 来信 / 订阅；进顶栏
+/// 「全部」胶囊菜单的「分类」组。
+private enum InboxFilter: String, CaseIterable, Identifiable {
+    case all
+    case personal
+    case subscription
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: return "全部"
+        case .personal: return "来信"
+        case .subscription: return "订阅"
         }
     }
 }
