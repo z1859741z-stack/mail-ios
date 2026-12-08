@@ -44,6 +44,20 @@ jobs:
           grep -rq '"yeah.net"' Core/Mail/NeteaseHosts.swift || fail "R11 NeteaseHosts 缺 yeah.net"
           grep -rq "全部标为已读" Features/Inbox/InboxView.swift || fail "R13 InboxView 里没有「全部标为已读」入口（v2：收进「全部」胶囊菜单）"
           ! grep -rq "\.clipped()" Features/Inbox/InboxView.swift || fail "R13 InboxView 里有 clipped()，会裁掉头部控件"
+          IV=Features/Inbox/InboxView.swift
+          MENU=$(awk '/private var inboxFilterMenu: some View/{f=1} /private var searchAccountMenu/{f=0} f' $IV)
+          [ -n "$MENU" ] || fail "R15 InboxView 里没有 inboxFilterMenu（收件箱「全部」胶囊菜单）"
+          grep -Eq '^[[:space:]]*inboxFilterMenu[[:space:]]*$' $IV || fail "R15 顶栏没有用 inboxFilterMenu"
+          echo "$MENU" | grep -q 'Label("全部标为已读"' || fail "R15 「全部」胶囊菜单里没有「全部标为已读」"
+          ! echo "$MENU" | grep -Eq '^[[:space:]]*(if|else|switch|guard)[[:space:](]' || fail "R15 「全部」胶囊菜单里有条件分支，全部标为已读可能被藏掉"
+          ! echo "$MENU" | grep -q '\.hidden()' || fail "R15 「全部」胶囊菜单里有 hidden()"
+          LM=$(echo "$MENU" | grep -n '全部标为已读' | head -1 | cut -d: -f1)
+          LA=$(echo "$MENU" | grep -n 'Section("账号")' | head -1 | cut -d: -f1)
+          [ -n "$LA" ] && [ "$LM" -lt "$LA" ] || fail "R15 全部标为已读必须在账号组之前（菜单最上面）"
+          echo "$MENU" | grep -q 'Section("分类")' || fail "R15 「全部」胶囊菜单里没有分类组"
+          ! grep -q 'Picker(' $IV || fail "R15 InboxView 菜单里不得用 Picker（第 9 版 Picker 吞掉了后面的组）"
+          grep -q 'Text("全部已读")' $IV || fail "R15 收件箱「来信 N」行缺「全部已读」小按钮"
+          grep -q 'showMarkAllRead: true' $IV || fail "R15 「来信 N」行没有打开「全部已读」按钮"
           zip -qry MailApp-unsigned.ipa Payload
           ls -la MailApp-unsigned.ipa
       - name: 包里的版号必须等于 project.yml（R14）

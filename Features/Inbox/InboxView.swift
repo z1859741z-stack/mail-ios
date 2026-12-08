@@ -397,13 +397,16 @@ struct InboxView: View {
         List {
             headerRow
             if !personalMessages.isEmpty {
-                sectionTitleRow("来信", count: personalMessages.count)
+                sectionTitleRow("来信", count: personalMessages.count, showMarkAllRead: true)
                 ForEach(Array(personalMessages.enumerated()), id: \.element.id) { index, message in
                     messageRow(message, index: index)
                 }
             }
             if !subscriptionMessages.isEmpty {
-                sectionTitleRow("订阅", count: subscriptionMessages.count, topPadding: 20)
+                // 没有来信组时（选了「订阅」或来信为空），「全部已读」挂在订阅行。
+                sectionTitleRow("订阅", count: subscriptionMessages.count,
+                                topPadding: personalMessages.isEmpty ? 16 : 20,
+                                showMarkAllRead: personalMessages.isEmpty)
                 ForEach(Array(subscriptionMessages.enumerated()), id: \.element.id) { index, message in
                     messageRow(message, index: index)
                 }
@@ -553,7 +556,7 @@ struct InboxView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("设置")
 
-            accountFilterMenu(showInboxSections: true)
+            inboxFilterMenu
 
             Spacer()
 
@@ -588,59 +591,90 @@ struct InboxView: View {
         }
     }
 
-    /// 账号筛选胶囊（TASK-014，R9；TASK-029 复用到搜索 Tab）：
-    /// 顶栏只放一个胶囊，点开菜单选账号，不再平铺「QQ」等各账号。
-    /// 收件箱和搜索共用同一个 selectedAccountId，选了账号两边一起筛。
-    /// v2（TASK-065，HARK-NOTES 第 1 条）：收件箱的菜单另有两组——
-    /// 分类筛选（全部 / 来信 / 订阅）和单独一组的「全部标为已读」
-    /// （有未读才可点；点后未读全清、底栏角标归零、给撤销提示条）。
-    /// 搜索 Tab 只用账号组（TASK-067 再按 Search 稿重做搜索）。
-    private func accountFilterMenu(showInboxSections: Bool = false) -> some View {
+    /// 收件箱「全部」胶囊菜单（R15，第 10 版重写；HARK-NOTES 第 1 条）。
+    /// 第 9 版真机只显示账号 Picker 的两项（✓全部 / QQ），「分类」组和
+    /// 「全部标为已读」都没出来：菜单内容是 Section + Picker 的组合，
+    /// 搜索 Tab 和收件箱共用一个函数、靠 `if showInboxSections` 分支加组，
+    /// iOS 26 真机上 Picker 撑起了整个菜单，后面的组被吞掉。
+    /// 现在：① 不用 Picker，账号 / 分类都改成 Toggle（菜单里原生打勾）；
+    /// ② 「全部标为已读」放在最上面单独一组，不在任何 if 分支里，
+    /// 无未读时置灰不隐藏；③ 收件箱和搜索各用各的菜单，没有分支开关。
+    private var inboxFilterMenu: some View {
         Menu {
-            Section("账号") {
-                Picker("账号", selection: $selectedAccountId) {
-                    Text("全部").tag(nil as UUID?)
-                    ForEach(store.displayAccounts) { account in
-                        Text(shortName(for: account)).tag(account.id as UUID?)
-                    }
+            Section {
+                Button {
+                    markAllRead()
+                } label: {
+                    Label("全部标为已读", systemImage: "envelope.open")
                 }
+                .disabled(visibleUnreadMessages.isEmpty || isMarkingAllRead)
             }
-            if showInboxSections {
-                Section("分类") {
-                    Picker("分类", selection: $inboxFilter) {
-                        ForEach(InboxFilter.allCases) { filter in
-                            Text(filter.title).tag(filter)
-                        }
-                    }
-                }
-                Section {
-                    Button {
-                        markAllRead()
-                    } label: {
-                        Label("全部标为已读", systemImage: "envelope.open")
-                    }
-                    .disabled(visibleUnreadMessages.isEmpty || isMarkingAllRead)
+            Section("账号") {
+                accountToggles
+            }
+            Section("分类") {
+                ForEach(InboxFilter.allCases) { filter in
+                    Toggle(filter.title, isOn: Binding(
+                        get: { inboxFilter == filter },
+                        set: { if $0 { inboxFilter = filter } }
+                    ))
                 }
             }
         } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "envelope")
-                    .font(.system(size: 16))
-                    .foregroundStyle(Color.readTitle)
-                Text(selectedAccountLabel)
-                    .font(.system(size: 12.5, weight: .medium))
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color.readTitle)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background {
-                Capsule().fill(Color.chipBackground)
-            }
+            accountChipLabel
         }
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
+        .accessibilityLabel("账号与分类：\(selectedAccountLabel)")
+    }
+
+    /// 搜索 Tab 的账号胶囊（TASK-029）：只有账号组，和收件箱共用
+    /// selectedAccountId；只筛搜索结果，不触发 IMAP 拉取。
+    private var searchAccountMenu: some View {
+        Menu {
+            Section("账号") {
+                accountToggles
+            }
+        } label: {
+            accountChipLabel
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
+        .accessibilityLabel("账号：\(selectedAccountLabel)")
+    }
+
+    /// 账号选择（R15：Toggle 代替 Picker，选中的打勾）：全部 + 各账号。
+    @ViewBuilder
+    private var accountToggles: some View {
+        Toggle("全部", isOn: Binding(
+            get: { selectedAccountId == nil },
+            set: { if $0 { selectedAccountId = nil } }
+        ))
+        ForEach(store.displayAccounts) { account in
+            Toggle(shortName(for: account), isOn: Binding(
+                get: { selectedAccountId == account.id },
+                set: { if $0 { selectedAccountId = account.id } }
+            ))
+        }
+    }
+
+    /// 账号胶囊外观（TASK-014，R9）：顶栏只放一个胶囊，不平铺各账号。
+    private var accountChipLabel: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "envelope")
+                .font(.system(size: 16))
+                .foregroundStyle(Color.readTitle)
+            Text(selectedAccountLabel)
+                .font(.system(size: 12.5, weight: .medium))
+            Image(systemName: "chevron.down")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Color.readTitle)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background {
+            Capsule().fill(Color.chipBackground)
+        }
     }
 
     /// 当前选中的账号在胶囊里显示的名字。
@@ -753,7 +787,10 @@ struct InboxView: View {
     /// 后缀；收件箱两组和搜索两段共用。
     /// TASK-070：上边距按稿——第一组 16、收件箱第二组（订阅）20、
     /// 搜索服务器组 22；后缀 12pt、与数字隔 4pt。
-    private func sectionTitleRow(_ title: String, count: Int, suffix: String? = nil, topPadding: CGFloat = 16) -> some View {
+    /// showMarkAllRead（R15，伊森要的，覆盖设计稿）：「来信 N」行右边一个
+    /// 弱化灰小字「全部已读」，点后同 markAllRead（带撤销提示条）；
+    /// 当前列表无未读时隐藏。
+    private func sectionTitleRow(_ title: String, count: Int, suffix: String? = nil, topPadding: CGFloat = 16, showMarkAllRead: Bool = false) -> some View {
         HStack(spacing: 5) {
             Text(title)
             Text("\(count)")
@@ -761,6 +798,22 @@ struct InboxView: View {
                 Text(suffix)
                     .font(.system(size: 12))
                     .padding(.leading, -1)
+            }
+            Spacer(minLength: 8)
+            if showMarkAllRead && !visibleUnreadMessages.isEmpty {
+                Button {
+                    markAllRead()
+                } label: {
+                    Text("全部已读")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.weakText)
+                        .padding(.vertical, 4)
+                        .padding(.leading, 8)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .disabled(isMarkingAllRead)
+                .accessibilityLabel("全部标为已读")
             }
         }
         .font(.system(size: 12.5))
@@ -1314,7 +1367,7 @@ struct InboxView: View {
                     .font(.system(size: 20, weight: .bold))
                 // 账号筛选（TASK-029）：复用收件箱顶栏的胶囊菜单，共用
                 // selectedAccountId；只筛搜索结果，不触发 IMAP 拉取。
-                accountFilterMenu()
+                searchAccountMenu
                 Spacer()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
